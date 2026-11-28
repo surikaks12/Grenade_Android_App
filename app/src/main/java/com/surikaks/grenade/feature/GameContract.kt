@@ -42,6 +42,9 @@ sealed interface GameIntent {
     data object ConfirmDeclare : GameIntent
     data object ShareInvite : GameIntent
     data object LeaveTable : GameIntent
+
+    /** The current error message has been shown; clear it so the same error can appear again. */
+    data object DismissError : GameIntent
 }
 
 /** One-time events the UI must perform exactly once (not part of [UiState]). */

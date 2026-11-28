@@ -79,6 +79,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 viewModelScope.launch { effectChannel.send(GameEffect.ShareInvite(text)) }
             }
             GameIntent.LeaveTable -> leaveTable()
+            GameIntent.DismissError -> mutableState.update { it.copy(errorMessage = null) }
         }
     }
 

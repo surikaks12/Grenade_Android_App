@@ -77,10 +77,12 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
 
     // Errors appear as a red message pinned to the bottom of the screen, so they are visible
     // wherever the player has scrolled, and disappear on their own after a few seconds.
+    // Once shown, the message is cleared so the same error can appear again later.
     LaunchedEffect(state.errorMessage) {
         state.errorMessage?.let { message ->
             snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Short)
+            onIntent(GameIntent.DismissError)
         }
     }
 
