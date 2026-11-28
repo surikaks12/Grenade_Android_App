@@ -1,6 +1,6 @@
 # Conservative baseline of releases known to exist. Bump in Android Studio as needed.
 [versions]
-agp = "9.1.1"
+agp = "9.5.3"
 kotlin = "2.2.21"
 composeBom = "2025.12.00"
 activity = "1.12.2"
