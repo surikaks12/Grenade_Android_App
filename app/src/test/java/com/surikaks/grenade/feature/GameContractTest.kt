@@ -5,7 +5,6 @@ import com.surikaks.grenade.domain.Game
 import com.surikaks.grenade.domain.Settings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -56,14 +55,5 @@ class GameContractTest {
         assertFalse(game(turn = "other").canDeclare)
         val after = game(stage = Game.STAGE_DECLARE).copy(settings = Settings(declareTiming = Settings.DECLARE_AFTER))
         assertTrue(after.canDeclare)
-    }
-
-    @Test
-    fun serverOriginMustBeBareHttpOrigin() {
-        assertEquals("https://example.com", normalizeServerOrigin(" https://example.com/ "))
-        assertEquals("http://10.0.2.2:3000", normalizeServerOrigin("http://10.0.2.2:3000"))
-        assertNull(normalizeServerOrigin("example.com"))
-        assertNull(normalizeServerOrigin("https://example.com/room?x=1"))
-        assertNull(normalizeServerOrigin("ftp://example.com"))
     }
 }

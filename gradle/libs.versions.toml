@@ -1,13 +1,14 @@
 # Conservative baseline of releases known to exist. Bump in Android Studio as needed.
 [versions]
-agp = "9.5.3"
+agp = "9.1.1"
 kotlin = "2.2.21"
 composeBom = "2025.12.00"
 activity = "1.12.2"
 lifecycle = "2.10.0"
 datastore = "1.2.0"
 coroutines = "1.10.2"
-socketIo = "2.1.2"
+firebaseBom = "34.0.0"
+googleServices = "4.4.3"
 junit = "4.13.2"
 
 [libraries]
@@ -20,9 +21,13 @@ lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-com
 lifecycle-viewmodel-ktx = { module = "androidx.lifecycle:lifecycle-viewmodel-ktx", version.ref = "lifecycle" }
 datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastore" }
 coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
-socket-io-client = { module = "io.socket:socket.io-client", version.ref = "socketIo" }
+firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebaseBom" }
+firebase-auth = { module = "com.google.firebase:firebase-auth" }
+firebase-database = { module = "com.google.firebase:firebase-database" }
+firebase-functions = { module = "com.google.firebase:firebase-functions" }
 junit = { module = "junit:junit", version.ref = "junit" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+google-services = { id = "com.google.gms.google-services", version.ref = "googleServices" }

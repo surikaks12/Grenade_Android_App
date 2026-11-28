@@ -1,6 +1,3 @@
 # Release shrinking rules.
-# Socket.IO and engine.io use reflection-free APIs; keep their public classes to be safe.
--keep class io.socket.** { *; }
--dontwarn io.socket.**
--dontwarn okhttp3.**
--dontwarn okio.**
+# Firebase libraries ship their own consumer rules, so nothing extra is needed yet.
+# Add keep rules here if a release build fails at runtime.

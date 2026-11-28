@@ -3,6 +3,7 @@ import java.util.Properties
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
+    alias(libs.plugins.google.services)
 }
 
 // Optional release signing values live in keystore.properties (git-ignored).
@@ -64,8 +65,12 @@ dependencies {
     implementation(libs.lifecycle.viewmodel.ktx)
     implementation(libs.datastore.preferences)
     implementation(libs.coroutines.android)
-    // Android already provides org.json, so exclude the duplicate artifact.
-    implementation(libs.socket.io.client) { exclude(group = "org.json", module = "json") }
+
+    // Firebase: anonymous sign-in, private per-player views, and the referee function.
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.auth)
+    implementation(libs.firebase.database)
+    implementation(libs.firebase.functions)
 
     testImplementation(libs.junit)
 }

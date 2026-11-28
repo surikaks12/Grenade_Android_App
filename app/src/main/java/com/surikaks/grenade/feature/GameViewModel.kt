@@ -1,18 +1,17 @@
 package com.surikaks.grenade.feature
 
 import android.app.Application
-import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.surikaks.grenade.data.GameRepository
 import com.surikaks.grenade.data.NetworkEvent
 import com.surikaks.grenade.data.Session
 import com.surikaks.grenade.data.SessionStore
+import com.surikaks.grenade.domain.Game
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,14 +21,12 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** The server rejects actions closer together than 80 ms, so we leave a little more. */
-private const val MIN_ACTION_GAP_MS = 100L
 private const val ROOM_CODE_LENGTH = 6
 private const val MAX_NAME_LENGTH = 24
 
-/** Holds the screen state, turns user intents into server actions and applies server snapshots. */
+/** Holds the screen state, turns user intents into referee calls and applies private snapshots. */
 class GameViewModel(application: Application) : AndroidViewModel(application) {
-    private val repository = GameRepository()
+    private val repository = GameRepository(application)
     private val sessionStore = SessionStore(application)
 
     private val mutableState = MutableStateFlow(UiState())
@@ -40,18 +37,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private var session = Session()
 
-    /** Set after the user taps create (true) or join (false); consumed when the socket connects. */
+    /** Set after the user taps create (true) or join (false); consumed when the connection is ready. */
     private var pendingCreate: Boolean? = null
     private var entryJob: Job? = null
     private var isInRoom = false
-    private var lastActionAt = 0L
 
     init {
         viewModelScope.launch {
             runCatching { sessionStore.read() }
                 .onSuccess { saved ->
                     session = saved
-                    mutableState.update { it.copy(server = saved.server, name = saved.name, code = saved.code) }
+                    mutableState.update { it.copy(name = saved.name, code = saved.code) }
                 }
                 .onFailure { mutableState.update { it.copy(errorMessage = "Could not load the saved session.") } }
             mutableState.update { it.copy(isReady = true) }
@@ -63,7 +59,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun dispatch(intent: GameIntent) {
         val current = state.value
         when (intent) {
-            is GameIntent.ChangeServer -> mutableState.update { it.copy(server = intent.value) }
             is GameIntent.ChangeName -> mutableState.update { it.copy(name = intent.value.take(MAX_NAME_LENGTH)) }
             is GameIntent.ChangeCode -> mutableState.update { it.copy(code = intent.value.trim().uppercase().take(ROOM_CODE_LENGTH)) }
             is GameIntent.ToggleScoreOthers -> mutableState.update { it.copy(scoreOthers = intent.value) }
@@ -80,7 +75,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 sendAction(ActionType.DECLARE)
             }
             GameIntent.ShareInvite -> current.game?.let { game ->
-                viewModelScope.launch { effectChannel.send(GameEffect.ShareInvite("${current.server}/?room=${game.code}")) }
+                val text = "Join my Grenade game! Open the app, tap Join and enter room code ${game.code}."
+                viewModelScope.launch { effectChannel.send(GameEffect.ShareInvite(text)) }
             }
             GameIntent.LeaveTable -> leaveTable()
         }
@@ -95,52 +91,46 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** After (re)connecting, either rejoin the active seat or finish the create/join the user asked for. */
+    /** After (re)connecting, either rejoin the current room or finish the create/join the user asked for. */
     private fun onConnected() {
         mutableState.update { it.copy(isConnected = true, errorMessage = null) }
         if (entryJob?.isActive == true) return
         entryJob = viewModelScope.launch {
             val current = state.value
             val create = pendingCreate
-            if (isInRoom && session.token.isNotEmpty()) {
-                submitEntry(create = false, code = session.code, token = session.token)
+            if (isInRoom) {
+                submitEntry(create = false, code = session.code)
             } else if (create != null) {
                 pendingCreate = null
-                val sameRoom = session.server == current.server && session.code == current.code
-                submitEntry(create, current.code, if (!create && sameRoom) session.token else "")
+                submitEntry(create, current.code)
             }
         }
     }
 
     private fun enterRoom(create: Boolean, current: UiState) {
         if (!current.isReady || current.isBusy || current.isConnecting) return
-        val origin = normalizeServerOrigin(current.server)
-        if (origin == null) {
-            showError("Enter a server address like https://your-host.example (no path or query).")
-            return
-        }
         if (!create && current.code.length != ROOM_CODE_LENGTH) {
             showError("Enter the six-character room code.")
             return
         }
         isInRoom = false
         pendingCreate = create
-        mutableState.update { it.copy(server = origin, isConnecting = true, errorMessage = null) }
-        runCatching { repository.connect(origin) }
+        mutableState.update { it.copy(isConnecting = true, errorMessage = null) }
+        runCatching { repository.connect() }
             .onFailure { error -> mutableState.update { it.copy(isConnecting = false, errorMessage = error.message) } }
     }
 
     private fun toggleCard(cardId: String, current: UiState) {
         val game = current.game ?: return
-        if (!game.isMyTurn || game.stage != com.surikaks.grenade.domain.Game.STAGE_DISCARD || current.isBusy || !current.isConnected) return
+        if (!game.isMyTurn || game.stage != Game.STAGE_DISCARD || current.isBusy || !current.isConnected) return
         mutableState.update {
             val updated = if (cardId in it.selectedCardIds) it.selectedCardIds - cardId else it.selectedCardIds + cardId
             it.copy(selectedCardIds = updated)
         }
     }
 
-    /** Creates or joins the room, then stores the reconnection token from the server's reply. */
-    private suspend fun submitEntry(create: Boolean, code: String, token: String) {
+    /** Creates or joins the room, then starts listening to this player's private view. */
+    private suspend fun submitEntry(create: Boolean, code: String) {
         mutableState.update { it.copy(isBusy = true) }
         try {
             val current = state.value
@@ -150,14 +140,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 payload.put("declareTiming", if (current.declareAfterDraw) "after" else "before")
             } else {
                 payload.put("code", code)
-                if (token.isNotEmpty()) payload.put("token", token)
             }
             val reply = repository.sendAction(payload)
             check(reply.optBoolean("ok")) { reply.optString("error", "Unable to enter the room.") }
+            val roomCode = reply.getString("code")
             isInRoom = true
-            session = Session(current.server, reply.getString("code"), current.name, reply.getString("token"))
+            session = Session(code = roomCode, name = current.name)
+            repository.observeRoom(roomCode)
             runCatching { sessionStore.save(session) }
-                .onFailure { showError("Joined, but the seat could not be saved for later.") }
+                .onFailure { showError("Joined, but the room code could not be saved for later.") }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -167,15 +158,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Sends a gameplay action. [targetId] is a card id (draw) or player id (remove). */
+    /** Sends a gameplay action. [targetId] is a card id when drawing from the previous play. */
     private fun sendAction(type: String, targetId: String = "") {
         val current = state.value
         if (current.isBusy || !current.isConnected || !isInRoom) return
         mutableState.update { it.copy(isBusy = true, errorMessage = null) }
         viewModelScope.launch {
             try {
-                val wait = MIN_ACTION_GAP_MS - (SystemClock.elapsedRealtime() - lastActionAt)
-                if (wait > 0) delay(wait)
                 val payload = JSONObject().put("type", type)
                 when (type) {
                     ActionType.PLAY -> payload.put("ids", JSONArray(state.value.selectedCardIds.toList()))
@@ -183,13 +172,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         payload.put("source", if (targetId.isEmpty()) "deck" else "previous")
                         if (targetId.isNotEmpty()) payload.put("id", targetId)
                     }
-                    ActionType.REMOVE -> payload.put("id", targetId)
                 }
-                lastActionAt = SystemClock.elapsedRealtime()
                 val reply = repository.sendAction(payload)
                 check(reply.optBoolean("ok")) { reply.optString("error", "The server rejected that move.") }
             } catch (timeout: TimeoutCancellationException) {
-                showError("No reply from the server. The move may have applied, so check the table before retrying.")
+                showError("No reply from the game service. The move may have applied, so check the table before retrying.")
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -200,7 +187,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Disconnects locally. The seat stays on the server and can be reclaimed with the saved token. */
+    /** Disconnects locally. The seat stays in the room; join again with the same code to resume. */
     private fun leaveTable() {
         entryJob?.cancel()
         repository.close()

@@ -1,12 +1,10 @@
 package com.surikaks.grenade.feature
 
 import com.surikaks.grenade.domain.Game
-import java.net.URI
 
-/** Names of the server's `action` types. */
+/** Names of the gameplay actions the referee function accepts. */
 object ActionType {
     const val START = "start"
-    const val REMOVE = "remove"
     const val PLAY = "play"
     const val DRAW = "draw"
     const val DECLARE = "declare"
@@ -16,7 +14,6 @@ object ActionType {
 
 /** Everything the screen needs to render. Immutable; replaced as a whole on every change. */
 data class UiState(
-    val server: String = "",
     val name: String = "",
     val code: String = "",
     val scoreOthers: Boolean = true,
@@ -33,7 +30,6 @@ data class UiState(
 
 /** User actions sent from the UI to the ViewModel (the "Intent" in MVI). */
 sealed interface GameIntent {
-    data class ChangeServer(val value: String) : GameIntent
     data class ChangeName(val value: String) : GameIntent
     data class ChangeCode(val value: String) : GameIntent
     data class ToggleScoreOthers(val value: Boolean) : GameIntent
@@ -54,7 +50,7 @@ sealed interface GameEffect {
 }
 
 /**
- * Applies a fresh server snapshot to the UI state. Card selection is kept only while the
+ * Applies a fresh snapshot to the UI state. Card selection is kept only while the
  * turn, stage and round are unchanged and the selected cards are still in the hand.
  */
 fun reduceSnapshot(state: UiState, game: Game): UiState {
@@ -75,12 +71,4 @@ fun reduceSnapshot(state: UiState, game: Game): UiState {
         showDeclareDialog = false,
         isConnecting = false,
     )
-}
-
-/** Returns a clean http(s) origin such as `https://host:3000`, or null if [raw] is not one. */
-fun normalizeServerOrigin(raw: String): String? {
-    val uri = runCatching { URI(raw.trim().trimEnd('/')) }.getOrNull() ?: return null
-    val hasValidScheme = uri.scheme == "https" || uri.scheme == "http"
-    val isBareOrigin = uri.path.isNullOrEmpty() && uri.rawQuery == null && uri.rawFragment == null
-    return if (hasValidScheme && !uri.host.isNullOrBlank() && isBareOrigin) uri.toString() else null
 }

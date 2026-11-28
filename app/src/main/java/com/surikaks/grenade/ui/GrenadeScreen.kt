@@ -80,9 +80,9 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
     if (showLeaveDialog) {
         AlertDialog(
             onDismissRequest = { showLeaveDialog = false },
-            title = { Text("Disconnect from table?") },
-            text = { Text("Your seat stays on the server. Rejoin with the same server and room code to reclaim it.") },
-            confirmButton = { TextButton({ showLeaveDialog = false; onIntent(GameIntent.LeaveTable) }) { Text("Disconnect") } },
+            title = { Text("Leave this screen?") },
+            text = { Text("Your seat stays in the room. Join again with the same room code to resume.") },
+            confirmButton = { TextButton({ showLeaveDialog = false; onIntent(GameIntent.LeaveTable) }) { Text("Leave") } },
             dismissButton = { TextButton({ showLeaveDialog = false }) { Text("Stay") } },
         )
     }
@@ -99,16 +99,11 @@ private fun ConnectionStatus(state: UiState) {
     Text(label, color = color)
 }
 
-/** Server address, name, and create/join controls. */
+/** Name, room options, and create/join controls. */
 @Composable
 private fun JoinForm(state: UiState, onIntent: (GameIntent) -> Unit) {
     val enabled = state.isReady && !state.isBusy && !state.isConnecting
     Text("A private table for 2–8 friends", style = MaterialTheme.typography.titleMedium)
-    OutlinedTextField(
-        value = state.server, onValueChange = { onIntent(GameIntent.ChangeServer(it)) },
-        label = { Text("Server address") }, placeholder = { Text("https://your-server.example") },
-        singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth(),
-    )
     OutlinedTextField(
         value = state.name, onValueChange = { onIntent(GameIntent.ChangeName(it)) },
         label = { Text("Your name") }, singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth(),
@@ -128,9 +123,9 @@ private fun JoinForm(state: UiState, onIntent: (GameIntent) -> Unit) {
         label = { Text("Room code") }, singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth(),
     )
     Button({ onIntent(GameIntent.EnterRoom(create = false)) }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
-        Text("Join or reconnect")
+        Text("Join or resume")
     }
-    Text("Use the same server and room code to reclaim your saved seat. Only the latest seat is stored on this device.")
+    Text("Create a room and share its six-character code, or enter a friend's code. Rejoining with the same code on this device resumes your seat.")
 }
 
 @Composable
@@ -150,7 +145,7 @@ private fun TableContent(state: UiState, game: Game, onIntent: (GameIntent) -> U
     Text("Room ${game.code} · Round ${game.round}", style = MaterialTheme.typography.titleLarge)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton({ onIntent(GameIntent.ShareInvite) }) { Text("Invite friends") }
-        TextButton(onLeave) { Text("Leave table") }
+        TextButton(onLeave) { Text("Leave") }
     }
 
     game.players.forEach { player ->
@@ -163,12 +158,7 @@ private fun TableContent(state: UiState, game: Game, onIntent: (GameIntent) -> U
                 }
                 Text(player.name + tags)
                 val status = if (player.isOut) "Eliminated" else "${player.count} cards"
-                Text("${player.score} pts · $status · ${if (player.isConnected) "online" else "offline"}")
-                if (game.phase == Game.PHASE_LOBBY && isHost && !player.isConnected) {
-                    TextButton({ onIntent(GameIntent.SendAction(ActionType.REMOVE, player.id)) }, enabled = canAct) {
-                        Text("Remove player")
-                    }
-                }
+                Text("${player.score} pts · $status")
             }
         }
     }
@@ -176,7 +166,7 @@ private fun TableContent(state: UiState, game: Game, onIntent: (GameIntent) -> U
     when (game.phase) {
         Game.PHASE_LOBBY -> {
             Text("Waiting for friends. Only the host can start.")
-            val canStart = canAct && isHost && game.players.size >= 2 && game.players.all { it.isConnected }
+            val canStart = canAct && isHost && game.players.size >= 2
             Button({ onIntent(GameIntent.SendAction(ActionType.START)) }, enabled = canStart) { Text("Start game") }
         }
         Game.PHASE_PLAY -> PlayContent(state, game, canAct, onIntent)
@@ -224,7 +214,7 @@ private fun PlayContent(state: UiState, game: Game, canAct: Boolean, onIntent: (
     OutlinedButton({ onIntent(GameIntent.RequestDeclare) }, enabled = canAct && game.canDeclare) {
         Text("Declare ${game.handTotal}")
     }
-    Text("Declarations unlock on your third turn of each round; the server checks this.", style = MaterialTheme.typography.bodySmall)
+    Text("Declarations unlock on your third turn of each round; the referee checks this.", style = MaterialTheme.typography.bodySmall)
     if (game.stage == Game.STAGE_DECLARE) {
         Button({ onIntent(GameIntent.SendAction(ActionType.END)) }, enabled = myTurn) { Text("End turn") }
     }
@@ -262,7 +252,7 @@ private fun RulesSummary(game: Game) {
     val timing = if (game.settings.declareTiming == Settings.DECLARE_AFTER) "after playing and drawing" else "at the start of your turn"
     val others = if (game.settings.scoreOthers) "score their hand totals" else "score zero"
     Text("Declaring: $timing. On a successful declaration, opponents $others.")
-    Text("The server keeps rooms in memory, so restarting it ends all games.", style = MaterialTheme.typography.bodySmall)
+    Text("Rooms are deleted after 24 hours without activity.", style = MaterialTheme.typography.bodySmall)
 }
 
 /** A horizontally scrolling row of cards. Tappable only when [enabled]. */
