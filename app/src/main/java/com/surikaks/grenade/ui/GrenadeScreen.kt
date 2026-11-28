@@ -1,6 +1,8 @@
 package com.surikaks.grenade.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
@@ -42,9 +43,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.surikaks.grenade.R
 import com.surikaks.grenade.domain.Card
 import com.surikaks.grenade.domain.Game
 import com.surikaks.grenade.domain.Settings
@@ -68,12 +72,24 @@ private val CardInkBlack = Color(0xFF1B1B1F)
 private val CardInkRed = Color(0xFFC62828)
 private val CardEdgeColor = Color(0xFF9E9E9E)
 
-/** Root screen: shows the join form until a room snapshot arrives, then the table. */
+/**
+ * Root screen. Without a room it shows the start page, or the join page after tapping Join or resume;
+ * once a room snapshot arrives it shows the table. Back returns toward the start page from every page.
+ */
 @Composable
 fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
     var showLeaveDialog by remember { mutableStateOf(false) }
+    var showJoinPage by rememberSaveable { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val game = state.game
+
+    // Reset the page choice once a room is entered, so leaving the table returns to the start page.
+    LaunchedEffect(game != null) {
+        if (game != null) showJoinPage = false
+    }
+    // The phone's back gesture: join page -> start page, table -> confirm, then start page.
+    BackHandler(enabled = showJoinPage && game == null) { showJoinPage = false }
+    BackHandler(enabled = game != null) { showLeaveDialog = true }
 
     // Errors appear as a red message pinned to the bottom of the screen, so they are visible
     // wherever the player has scrolled, and disappear on their own after a few seconds.
@@ -101,15 +117,18 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
             modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("GRENADE", style = MaterialTheme.typography.headlineLarge)
-            ConnectionStatus(state)
-            if (state.isBusy || state.isConnecting || !state.isReady) LinearProgressIndicator(Modifier.fillMaxWidth())
-
             if (game == null) {
-                HowToPlaySection()
-                JoinForm(state, onIntent)
+                if (showJoinPage) {
+                    JoinPage(state, onIntent, onBack = { showJoinPage = false })
+                } else {
+                    StartPage(state, onIntent, onJoin = { showJoinPage = true })
+                }
+                LoadingBar(state)
             } else {
-                TableContent(state, game, onIntent, onLeave = { showLeaveDialog = true })
+                Text("GRENADE", style = MaterialTheme.typography.headlineLarge)
+                ConnectionStatus(state)
+                LoadingBar(state)
+                TableContent(state, game, onIntent, onBack = { showLeaveDialog = true })
             }
         }
     }
@@ -126,14 +145,15 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
     if (showLeaveDialog) {
         AlertDialog(
             onDismissRequest = { showLeaveDialog = false },
-            title = { Text("Leave this screen?") },
-            text = { Text("Your seat stays in the room. Join again with the same room code to resume.") },
-            confirmButton = { TextButton({ showLeaveDialog = false; onIntent(GameIntent.LeaveTable) }) { Text("Leave") } },
+            title = { Text("Back to the start page?") },
+            text = { Text("Your seat stays in the room. Use Join or resume with the same room code to come back.") },
+            confirmButton = { TextButton({ showLeaveDialog = false; onIntent(GameIntent.LeaveTable) }) { Text("Back to start") } },
             dismissButton = { TextButton({ showLeaveDialog = false }) { Text("Stay") } },
         )
     }
 }
 
+/** Connection label, shown at the table only. */
 @Composable
 private fun ConnectionStatus(state: UiState) {
     val label = when {
@@ -145,25 +165,63 @@ private fun ConnectionStatus(state: UiState) {
     Text(label, color = color)
 }
 
-/** Name, room options, and create/join controls. */
+/** Thin loading bar shown while connecting or waiting on the server. */
 @Composable
-private fun JoinForm(state: UiState, onIntent: (GameIntent) -> Unit) {
+private fun LoadingBar(state: UiState) {
+    if (state.isBusy || state.isConnecting || !state.isReady) LinearProgressIndicator(Modifier.fillMaxWidth())
+}
+
+/**
+ * First page: the game logo, the name box, then Create new room and Join or resume side by side.
+ * New rooms use the defaults: opponents score their hands on a successful declaration, and declaring
+ * is allowed at the start of a turn (not after discarding and drawing).
+ */
+@Composable
+private fun StartPage(state: UiState, onIntent: (GameIntent) -> Unit, onJoin: () -> Unit) {
     val enabled = state.isReady && !state.isBusy && !state.isConnecting
-    Text("A private table for 2–8 friends", style = MaterialTheme.typography.titleMedium)
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Image(
+            painter = painterResource(R.drawable.ic_launcher_foreground),
+            contentDescription = "Grenade logo",
+            modifier = Modifier.size(200.dp),
+        )
+        Text(
+            text = "GRENADE",
+            style = MaterialTheme.typography.headlineLarge,
+            fontWeight = FontWeight.Black,
+            letterSpacing = 6.sp,
+        )
+    }
     OutlinedTextField(
         value = state.name, onValueChange = { onIntent(GameIntent.ChangeName(it)) },
         label = { Text("Your name") }, singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth(),
     )
-    LabeledCheckbox("Opponents score their hands on a successful declaration", state.scoreOthers, enabled) {
-        onIntent(GameIntent.ToggleScoreOthers(it))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Button(
+            onClick = { onIntent(GameIntent.EnterRoom(create = true)) },
+            enabled = enabled,
+            modifier = Modifier.weight(1f),
+        ) { Text("Create new room", textAlign = TextAlign.Center) }
+        Button(
+            onClick = onJoin,
+            enabled = enabled,
+            modifier = Modifier.weight(1f),
+        ) { Text("Join or resume", textAlign = TextAlign.Center) }
     }
-    LabeledCheckbox("Declare after discarding and drawing", state.declareAfterDraw, enabled) {
-        onIntent(GameIntent.ToggleDeclareAfterDraw(it))
-    }
-    Button({ onIntent(GameIntent.EnterRoom(create = true)) }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
-        Text("Create room")
-    }
-    HorizontalDivider()
+    HowToPlaySection()
+}
+
+/** Second page: asks for the room code, then joins or resumes that room. */
+@Composable
+private fun JoinPage(state: UiState, onIntent: (GameIntent) -> Unit, onBack: () -> Unit) {
+    val enabled = state.isReady && !state.isBusy && !state.isConnecting
+    TextButton(onBack, enabled = !state.isBusy) { Text("← Back") }
+    Text("Join or resume a room", style = MaterialTheme.typography.headlineSmall)
+    Text("Enter the six-character room code. Rejoining with the same code on this device resumes your seat.")
     OutlinedTextField(
         value = state.code, onValueChange = { onIntent(GameIntent.ChangeCode(it)) },
         label = { Text("Room code") }, singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth(),
@@ -171,28 +229,19 @@ private fun JoinForm(state: UiState, onIntent: (GameIntent) -> Unit) {
     Button({ onIntent(GameIntent.EnterRoom(create = false)) }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
         Text("Join or resume")
     }
-    Text("Create a room and share its six-character code, or enter a friend's code. Rejoining with the same code on this device resumes your seat.")
-}
-
-@Composable
-private fun LabeledCheckbox(label: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Row {
-        Checkbox(checked, onChange, enabled = enabled)
-        Text(label, Modifier.padding(top = 12.dp))
-    }
 }
 
 /** The room: players, then lobby, play or results depending on the game phase. */
 @Composable
-private fun TableContent(state: UiState, game: Game, onIntent: (GameIntent) -> Unit, onLeave: () -> Unit) {
+private fun TableContent(state: UiState, game: Game, onIntent: (GameIntent) -> Unit, onBack: () -> Unit) {
     val canAct = state.isConnected && !state.isBusy
     val isHost = game.myId == game.hostId
 
-    Text("Room ${game.code} · Round ${game.round}", style = MaterialTheme.typography.titleLarge)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onBack) { Text("← Back to start") }
         OutlinedButton({ onIntent(GameIntent.ShareInvite) }) { Text("Invite friends") }
-        TextButton(onLeave) { Text("Leave") }
     }
+    Text("Room ${game.code} · Round ${game.round}", style = MaterialTheme.typography.titleLarge)
 
     game.players.forEach { player ->
         ElevatedCard(Modifier.fillMaxWidth()) {
