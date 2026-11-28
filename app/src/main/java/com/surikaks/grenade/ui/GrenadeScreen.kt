@@ -1,20 +1,21 @@
 package com.surikaks.grenade.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.HorizontalDivider
@@ -23,16 +24,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.surikaks.grenade.domain.Card
 import com.surikaks.grenade.domain.Game
 import com.surikaks.grenade.domain.Settings
@@ -41,8 +48,16 @@ import com.surikaks.grenade.feature.GameIntent
 import com.surikaks.grenade.feature.UiState
 
 private val ConnectedColor = Color(0xFF83D4B0)
-private val RedSuitColor = Color(0xFFFFA2AA)
-private val CardHeight = 88.dp
+
+// Playing-card appearance.
+private val CardWidth = 58.dp
+private val CardHeight = 84.dp
+private val CardCornerRadius = 8.dp
+private val SelectedCardLift = 10.dp
+private val CardFaceColor = Color(0xFFFAFAFA)
+private val CardInkBlack = Color(0xFF1B1B1F)
+private val CardInkRed = Color(0xFFC62828)
+private val CardEdgeColor = Color(0xFF9E9E9E)
 
 /** Root screen: shows the join form until a room snapshot arrives, then the table. */
 @Composable
@@ -244,18 +259,27 @@ private fun ResultsContent(game: Game, canAdvance: Boolean, onIntent: (GameInten
     }
 }
 
+/** Rules, hidden behind a toggle so they do not crowd the table. The state survives rotation. */
 @Composable
 private fun RulesSummary(game: Game) {
-    Text("Rules", style = MaterialTheme.typography.titleMedium)
-    Text("Play a single card, a pair, three or four of a kind, or a same-suit run of 3 or more. Ace is low or high, with no wraparound. Then draw exactly one card from the deck or the previous play, never your own current play.")
-    Text("A tied or lower opponent catches your declaration. If caught, you add your total plus the highest other active total. Positive exact multiples of 50 halve once, then scores over 200 are eliminated.")
-    val timing = if (game.settings.declareTiming == Settings.DECLARE_AFTER) "after playing and drawing" else "at the start of your turn"
-    val others = if (game.settings.scoreOthers) "score their hand totals" else "score zero"
-    Text("Declaring: $timing. On a successful declaration, opponents $others.")
-    Text("Rooms are deleted after 24 hours without activity.", style = MaterialTheme.typography.bodySmall)
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    TextButton(onClick = { expanded = !expanded }) {
+        Text(if (expanded) "Hide rules ▲" else "Show rules ▼")
+    }
+    if (expanded) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Play a single card, a pair, three or four of a kind, or a same-suit run of 3 or more. Ace is low or high, with no wraparound. Then draw exactly one card from the deck or the previous play, never your own current play.")
+            Text("A tied or lower opponent catches your declaration. If caught, you add your total plus the highest other active total. Positive exact multiples of 50 halve once, then scores over 200 are eliminated.")
+            Text("The winner of a round starts the next one. If a declaration is caught, the opponent with the lowest hand wins; ties go to the first player after the declarer.")
+            val timing = if (game.settings.declareTiming == Settings.DECLARE_AFTER) "after playing and drawing" else "at the start of your turn"
+            val others = if (game.settings.scoreOthers) "score their hand totals" else "score zero"
+            Text("Declaring: $timing. On a successful declaration, opponents $others.")
+            Text("Rooms are deleted after 24 hours without activity.", style = MaterialTheme.typography.bodySmall)
+        }
+    }
 }
 
-/** A horizontally scrolling row of cards. Tappable only when [enabled]. */
+/** Cards laid out left to right that wrap onto new lines instead of scrolling sideways. */
 @Composable
 private fun CardRow(
     cards: List<Card>,
@@ -267,22 +291,53 @@ private fun CardRow(
         Text("No cards", style = MaterialTheme.typography.bodySmall)
         return
     }
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(cards, key = { it.id }) { card ->
-            val isSelected = card.id in selectedIds
-            val isRed = card.suit == "♥" || card.suit == "♦"
-            val textColor = if (isRed) RedSuitColor else MaterialTheme.colorScheme.onSurface
-            OutlinedButton(
-                onClick = { onClick(card.id) },
-                enabled = enabled,
-                modifier = Modifier.height(CardHeight).widthIn(min = 64.dp),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = textColor,
-                    disabledContentColor = textColor,
-                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                ),
-            ) { Text(card.label + if (isSelected) " ✓" else "", style = MaterialTheme.typography.titleLarge) }
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(top = SelectedCardLift),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        cards.forEach { card ->
+            key(card.id) {
+                PlayingCard(card, isSelected = card.id in selectedIds, enabled = enabled) { onClick(card.id) }
+            }
         }
     }
+}
+
+/** One playing card: white face, rank and suit in the corner, a large suit symbol in the middle. */
+@Composable
+private fun PlayingCard(card: Card, isSelected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val ink = if (card.isRed()) CardInkRed else CardInkBlack
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.size(CardWidth, CardHeight).offset(y = if (isSelected) -SelectedCardLift else 0.dp),
+        shape = RoundedCornerShape(CardCornerRadius),
+        color = CardFaceColor,
+        border = BorderStroke(
+            width = if (isSelected) 3.dp else 1.dp,
+            color = if (isSelected) MaterialTheme.colorScheme.primary else CardEdgeColor,
+        ),
+        shadowElevation = if (isSelected) 8.dp else 2.dp,
+    ) {
+        Box(Modifier.fillMaxSize().padding(5.dp)) {
+            Column(Modifier.align(Alignment.TopStart), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(card.rankText(), color = ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(card.suit, color = ink, fontSize = 14.sp)
+            }
+            Text(card.suit, color = ink, fontSize = 30.sp, modifier = Modifier.align(Alignment.Center))
+        }
+    }
+}
+
+/** Hearts and diamonds are printed in red, spades and clubs in black. */
+private fun Card.isRed(): Boolean = suit == "♥" || suit == "♦"
+
+/** The rank as printed on a card: A, 2-10, J, Q or K. */
+private fun Card.rankText(): String = when (rank) {
+    1 -> "A"
+    11 -> "J"
+    12 -> "Q"
+    13 -> "K"
+    else -> rank.toString()
 }

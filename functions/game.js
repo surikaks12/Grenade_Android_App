@@ -62,7 +62,11 @@ function valid(cards) {
   return isConsecutive(low) || isConsecutive(high);
 }
 
-/** Start a new round for all surviving players, or finish the game if one or none remain. */
+/**
+ * Start a new round for all surviving players, or finish the game if one or none remain.
+ * The winner of the previous round (room.roundWinner) goes first; before any round has
+ * been played the first surviving player starts.
+ */
 function round(room) {
   const active = room.players.filter((p) => !p.out);
   if (active.length < 2) {
@@ -81,7 +85,8 @@ function round(room) {
   const first = room.deck.pop();
   room.discard.push(first);
   room.available = [first];
-  const starter = active[(room.round - 1) % active.length];
+  const previousWinner = active.find((p) => p.id === room.roundWinner);
+  const starter = previousWinner || active[(room.round - 1) % active.length];
   room.turn = starter.id;
   starter.turnsStarted = 1;
   room.phase = 'play';
@@ -151,6 +156,17 @@ function draw(room, player, source, id) {
 }
 
 /**
+ * Who wins a round. A successful declarer wins. If the declaration was caught, the opponent
+ * with the lowest hand total wins; ties go to whoever sits first after the declarer.
+ */
+function roundWinner(active, declarer, caught) {
+  if (!caught) return declarer;
+  const index = active.indexOf(declarer);
+  const afterDeclarer = [...active.slice(index + 1), ...active.slice(0, index)];
+  return afterDeclarer.reduce((best, p) => (total(p) < total(best) ? p : best));
+}
+
+/**
  * End the round with a declaration. Caught if any opponent has an equal or lower total;
  * the declarer then adds their total plus the highest opposing total. Positive exact
  * multiples of 50 are halved once, then scores above 200 are eliminated.
@@ -167,6 +183,7 @@ function declare(room, player) {
   const others = active.filter((p) => p.id !== player.id);
   const declared = total(player);
   const caught = others.some((p) => total(p) <= declared);
+  const winner = roundWinner(active, player, caught);
   const before = Object.fromEntries(active.map((p) => [p.id, p.score]));
 
   if (caught) {
@@ -191,9 +208,13 @@ function declare(room, player) {
     entry.scoring = { before: before[p.id], added: beforeHalving - before[p.id], halved, after: p.score, out: p.out };
   }
 
+  room.roundWinner = winner.id;
   room.phase = 'results';
-  room.message = caught ? `${player.name} was caught!` : `${player.name} wins the round!`;
   const survivors = room.players.filter((p) => !p.out);
+  const startsNext = survivors.length > 1 ? ' and starts the next round' : '';
+  room.message = caught
+    ? `${player.name} was caught! ${winner.name} wins the round${startsNext}.`
+    : `${player.name} wins the round${startsNext}.`;
   if (survivors.length <= 1) {
     room.phase = 'finished';
     room.winner = survivors[0]?.id || '';
