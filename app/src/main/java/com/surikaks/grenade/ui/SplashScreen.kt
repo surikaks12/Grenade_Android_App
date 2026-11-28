@@ -50,6 +50,12 @@ private val SparkGlow = Color(0xFFFF9800)
 private const val FAN_STEP_DEGREES = 14f
 private const val FAN_PIVOT_Y = 1.6f
 
+// Timing in milliseconds. Total is about 4 seconds including the 300 ms fade-out set in MainActivity.
+private const val FAN_MILLIS = 1400
+private const val FUSE_MILLIS = 1800
+private const val FLASH_IN_MILLIS = 150
+private const val FLASH_OUT_MILLIS = 350
+
 private data class FanCard(val rank: String, val suit: String) {
     val isRed: Boolean get() = suit == "♥" || suit == "♦"
 }
@@ -73,10 +79,10 @@ fun SplashScreen(onFinished: () -> Unit) {
     val flash = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
-        fan.animateTo(1f, tween(durationMillis = 700, easing = FastOutSlowInEasing))
-        fuse.animateTo(1f, tween(durationMillis = 900, easing = LinearEasing))
-        flash.animateTo(1f, tween(durationMillis = 100))
-        flash.animateTo(0f, tween(durationMillis = 250))
+        fan.animateTo(1f, tween(durationMillis = FAN_MILLIS, easing = FastOutSlowInEasing))
+        fuse.animateTo(1f, tween(durationMillis = FUSE_MILLIS, easing = LinearEasing))
+        flash.animateTo(1f, tween(durationMillis = FLASH_IN_MILLIS))
+        flash.animateTo(0f, tween(durationMillis = FLASH_OUT_MILLIS))
         onFinished()
     }
 
