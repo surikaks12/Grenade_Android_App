@@ -24,10 +24,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +54,10 @@ import com.surikaks.grenade.feature.UiState
 
 private val ConnectedColor = Color(0xFF83D4B0)
 
+// Error message appearance.
+private val ErrorBannerColor = Color(0xFFC62828)
+private val ErrorBannerTextColor = Color.White
+
 // Playing-card appearance.
 private val CardWidth = 58.dp
 private val CardHeight = 84.dp
@@ -63,16 +72,35 @@ private val CardEdgeColor = Color(0xFF9E9E9E)
 @Composable
 fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
     var showLeaveDialog by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
     val game = state.game
 
-    Scaffold { padding ->
+    // Errors appear as a red message pinned to the bottom of the screen, so they are visible
+    // wherever the player has scrolled, and disappear on their own after a few seconds.
+    LaunchedEffect(state.errorMessage) {
+        state.errorMessage?.let { message ->
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Short)
+        }
+    }
+
+    Scaffold(
+        snackbarHost = {
+            SnackbarHost(snackbarHostState) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    containerColor = ErrorBannerColor,
+                    contentColor = ErrorBannerTextColor,
+                )
+            }
+        },
+    ) { padding ->
         Column(
             modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text("GRENADE", style = MaterialTheme.typography.headlineLarge)
             ConnectionStatus(state)
-            state.errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (state.isBusy || state.isConnecting || !state.isReady) LinearProgressIndicator(Modifier.fillMaxWidth())
 
             if (game == null) {
