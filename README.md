@@ -4,7 +4,7 @@ Native Android client (Kotlin, Jetpack Compose, MVI) for the Grenade card game, 
 
 ## Status
 
-The card rules engine has 18 passing Node unit tests (`functions/test`). The Android app and the Firebase wiring (`functions/store.js`, `functions/index.js`, the database rules) have **not** been fully compiled, deployed, or run on a device yet. Test with two phones or emulators before any store submission.
+The app has been fully compiled and run. The card rules engine has 18 passing Node unit tests (`functions/test`), and the backend (Cloud Functions and database rules) is deployed to the Firebase project `grenade-4d3b1`. Before any store submission, test a full game with two or more phones or emulators (see the checklist below).
 
 ## How it works
 
