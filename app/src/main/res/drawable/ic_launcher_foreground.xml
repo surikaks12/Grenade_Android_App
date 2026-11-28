@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Blue grenade with five fanned cards. Everything stays inside the 66 dp adaptive-icon safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Pull ring -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#B0BEC5"
+        android:strokeWidth="2"
+        android:pathData="M76,27 a6,6 0 1,0 -12,0 a6,6 0 1,0 12,0" />
+
+    <!-- Lever -->
+    <path
+        android:fillColor="#90A4AE"
+        android:pathData="M60,30 L72,34 L77,50 L73,50 L69,38 L60,36 Z" />
+
+    <!-- Fuse cap -->
+    <path
+        android:fillColor="#0D3C85"
+        android:pathData="M49,25 H59 V28 H62 V40 H46 V28 H49 Z" />
+
+    <!-- Body -->
+    <path
+        android:fillColor="#1E6FD9"
+        android:strokeColor="#0D3C85"
+        android:strokeWidth="2"
+        android:pathData="M30,62 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0 Z" />
+
+    <!-- Body highlight -->
+    <path
+        android:fillColor="#5C9CF0"
+        android:pathData="M36,56 a6,10 20 1,0 5,-9 a14,14 0 0,0 -5,9 Z" />
+
+    <!-- Five cards, fanned around a pivot below the grenade centre -->
+    <group android:pivotX="54" android:pivotY="80" android:rotation="-28">
+        <path
+            android:fillColor="#FAFAFA"
+            android:strokeColor="#9E9E9E"
+            android:strokeWidth="0.8"
+            android:pathData="M47,48 H61 V70 H47 Z" />
+        <path android:fillColor="#1B1B1F" android:pathData="M54,55 l3,4 l-3,4 l-3,-4 Z" />
+    </group>
+    <group android:pivotX="54" android:pivotY="80" android:rotation="-14">
+        <path
+            android:fillColor="#FAFAFA"
+            android:strokeColor="#9E9E9E"
+            android:strokeWidth="0.8"
+            android:pathData="M47,48 H61 V70 H47 Z" />
+        <path android:fillColor="#C62828" android:pathData="M54,55 l3,4 l-3,4 l-3,-4 Z" />
+    </group>
+    <group android:pivotX="54" android:pivotY="80" android:rotation="0">
+        <path
+            android:fillColor="#FAFAFA"
+            android:strokeColor="#9E9E9E"
+            android:strokeWidth="0.8"
+            android:pathData="M47,48 H61 V70 H47 Z" />
+        <path android:fillColor="#1B1B1F" android:pathData="M54,55 l3,4 l-3,4 l-3,-4 Z" />
+    </group>
+    <group android:pivotX="54" android:pivotY="80" android:rotation="14">
+        <path
+            android:fillColor="#FAFAFA"
+            android:strokeColor="#9E9E9E"
+            android:strokeWidth="0.8"
+            android:pathData="M47,48 H61 V70 H47 Z" />
+        <path android:fillColor="#C62828" android:pathData="M54,55 l3,4 l-3,4 l-3,-4 Z" />
+    </group>
+    <group android:pivotX="54" android:pivotY="80" android:rotation="28">
+        <path
+            android:fillColor="#FAFAFA"
+            android:strokeColor="#9E9E9E"
+            android:strokeWidth="0.8"
+            android:pathData="M47,48 H61 V70 H47 Z" />
+        <path android:fillColor="#1B1B1F" android:pathData="M54,55 l3,4 l-3,4 l-3,-4 Z" />
+    </group>
+</vector>
