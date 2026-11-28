@@ -4,7 +4,7 @@ Native Android client (Kotlin, Jetpack Compose, MVI) for the Grenade card game, 
 
 ## Status
 
-The card rules engine has 18 passing Node unit tests (`functions/test`). The Android app and the Firebase wiring (`functions/store.js`, `functions/index.js`, the database rules) have **not** been compiled, deployed, or run on a device yet. Test with two phones or emulators before any store submission.
+The card rules engine has 18 passing Node unit tests (`functions/test`). The Android app and the Firebase wiring (`functions/store.js`, `functions/index.js`, the database rules) have **not** been fully compiled, deployed, or run on a device yet. Test with two phones or emulators before any store submission.
 
 ## How it works
 
@@ -25,7 +25,7 @@ The project id in `.firebaserc` is `grenade-4d3b1`. In the Firebase console:
 
 1. Upgrade to the Blaze plan (Cloud Functions require it). Add a budget alert.
 2. Authentication, then Sign-in method: enable **Anonymous**.
-3. Realtime Database: create the database (already referenced in `google-services.json`).
+3. Realtime Database: create the database.
 
 Then, with Node 22 and the Firebase CLI installed:
 
@@ -36,9 +36,19 @@ cd functions && npm install && npm test && cd ..
 firebase deploy --only functions,database
 ```
 
+## Add your Firebase config (required before building)
+
+`app/google-services.json` is **not** in this repository. It is listed in `.gitignore`, and the app will not build without it. Each developer adds their own copy:
+
+1. Open the Firebase console, then Project settings, then Your apps.
+2. Select the Android app with package `com.surikaks.grenade` (add it first if it does not exist).
+3. Click **Download google-services.json** and place it at `app/google-services.json`.
+
+Git will ignore the file, so it will not be committed by accident.
+
 ## Build and run the app
 
-Requires Android Studio, JDK 17+, and Android SDK 36. Open the project, let Gradle sync, and run on two devices or emulators. One player taps **Create room** and shares the six-character code; the others tap **Join**.
+Requires Android Studio, JDK 17+, and Android SDK 36. Add `google-services.json` as described above, open the project, let Gradle sync, and run on two devices or emulators. One player taps **Create room** and shares the six-character code; the others tap **Join**.
 
 ```sh
 ./gradlew testDebugUnitTest assembleDebug
@@ -61,7 +71,8 @@ Then run `./gradlew bundleRelease`. Release builds enable R8 shrinking.
 
 ## Security notes
 
-- `app/google-services.json` is committed because the app needs it. Its API key identifies the project and is not a secret, but anyone can use it to sign in anonymously and call the function. Protect your bill: keep the budget alert, turn on **Firebase App Check** (Play Integrity) and enforce it for the function and the database, and restrict the API key to this app's package and signing certificate in Google Cloud Console.
+- `app/google-services.json` is git-ignored and not published. Its API key is not a true secret, because it ships inside every APK, but keeping it out of a public repository avoids automated secret-scanning alerts and casual abuse. An earlier version of the file was committed, so treat that key as public: restrict it in Google Cloud Console (Credentials, then the key, then Android apps with package `com.surikaks.grenade` and your signing certificate SHA-1, plus an API restriction to Firebase APIs).
+- Protect your bill: keep the budget alert, and turn on **Firebase App Check** (Play Integrity) and enforce it for the function and the database.
 - Players cannot read the deck or other hands: the database rules deny all client access except a player's own view.
 - Your seat is your anonymous Firebase account. Clearing app data or reinstalling creates a new identity and loses the seat.
 

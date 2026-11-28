@@ -5,3 +5,4 @@ keystore.properties
 **/build/
 *.jks
 *.keystore
+app/google-services.json
