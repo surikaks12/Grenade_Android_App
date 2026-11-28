@@ -106,6 +106,7 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
             if (state.isBusy || state.isConnecting || !state.isReady) LinearProgressIndicator(Modifier.fillMaxWidth())
 
             if (game == null) {
+                HowToPlaySection()
                 JoinForm(state, onIntent)
             } else {
                 TableContent(state, game, onIntent, onLeave = { showLeaveDialog = true })
