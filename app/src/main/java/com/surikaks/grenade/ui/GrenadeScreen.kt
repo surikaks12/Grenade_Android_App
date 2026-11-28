@@ -1,0 +1,297 @@
+package com.surikaks.grenade.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.surikaks.grenade.domain.Card
+import com.surikaks.grenade.domain.Game
+import com.surikaks.grenade.feature.ActionType
+import com.surikaks.grenade.feature.GameIntent
+import com.surikaks.grenade.feature.UiState
+
+private val ConnectedColor = Color(0xFF83D4B0)
+private val RedSuitColor = Color(0xFFFFA2AA)
+private val CardHeight = 88.dp
+
+/** Root screen: shows the join form until a room snapshot arrives, then the table. */
+@Composable
+fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
+    var showLeaveDialog by remember { mutableStateOf(false) }
+    val game = state.game
+
+    Scaffold { padding ->
+        Column(
+            modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text("GRENADE", style = MaterialTheme.typography.headlineLarge)
+            ConnectionStatus(state)
+            state.errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (state.isBusy || state.isConnecting || !state.isReady) LinearProgressIndicator(Modifier.fillMaxWidth())
+
+            if (game == null) {
+                JoinForm(state, onIntent)
+            } else {
+                TableContent(state, game, onIntent, onLeave = { showLeaveDialog = true })
+            }
+        }
+    }
+
+    if (state.showDeclareDialog) {
+        AlertDialog(
+            onDismissRequest = { onIntent(GameIntent.CancelDeclare) },
+            title = { Text("Declare ${game?.handTotal}?") },
+            text = { Text("This ends the round. Any opponent with a tied or lower total catches you.") },
+            confirmButton = { TextButton({ onIntent(GameIntent.ConfirmDeclare) }) { Text("Declare") } },
+            dismissButton = { TextButton({ onIntent(GameIntent.CancelDeclare) }) { Text("Cancel") } },
+        )
+    }
+    if (showLeaveDialog) {
+        AlertDialog(
+            onDismissRequest = { showLeaveDialog = false },
+            title = { Text("Disconnect from table?") },
+            text = { Text("Your seat stays on the server. Rejoin with the same server and room code to reclaim it.") },
+            confirmButton = { TextButton({ showLeaveDialog = false; onIntent(GameIntent.LeaveTable) }) { Text("Disconnect") } },
+            dismissButton = { TextButton({ showLeaveDialog = false }) { Text("Stay") } },
+        )
+    }
+}
+
+@Composable
+private fun ConnectionStatus(state: UiState) {
+    val label = when {
+        state.isConnected -> "Connected"
+        state.isConnecting -> "Connecting…"
+        else -> "Offline"
+    }
+    val color = if (state.isConnected) ConnectedColor else MaterialTheme.colorScheme.onSurfaceVariant
+    Text(label, color = color)
+}
+
+/** Server address, name, and create/join controls. */
+@Composable
+private fun JoinForm(state: UiState, onIntent: (GameIntent) -> Unit) {
+    val enabled = state.isReady && !state.isBusy && !state.isConnecting
+    Text("A private table for 2–8 friends", style = MaterialTheme.typography.titleMedium)
+    OutlinedTextField(
+        value = state.server, onValueChange = { onIntent(GameIntent.ChangeServer(it)) },
+        label = { Text("Server address") }, placeholder = { Text("https://your-server.example") },
+        singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        value = state.name, onValueChange = { onIntent(GameIntent.ChangeName(it)) },
+        label = { Text("Your name") }, singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth(),
+    )
+    LabeledCheckbox("Opponents score their hands on a successful declaration", state.scoreOthers, enabled) {
+        onIntent(GameIntent.ToggleScoreOthers(it))
+    }
+    LabeledCheckbox("Declare after discarding and drawing", state.declareAfterDraw, enabled) {
+        onIntent(GameIntent.ToggleDeclareAfterDraw(it))
+    }
+    Button({ onIntent(GameIntent.EnterRoom(create = true)) }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+        Text("Create room")
+    }
+    HorizontalDivider()
+    OutlinedTextField(
+        value = state.code, onValueChange = { onIntent(GameIntent.ChangeCode(it)) },
+        label = { Text("Room code") }, singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth(),
+    )
+    Button({ onIntent(GameIntent.EnterRoom(create = false)) }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+        Text("Join or reconnect")
+    }
+    Text("Use the same server and room code to reclaim your saved seat. Only the latest seat is stored on this device.")
+}
+
+@Composable
+private fun LabeledCheckbox(label: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row {
+        Checkbox(checked, onChange, enabled = enabled)
+        Text(label, Modifier.padding(top = 12.dp))
+    }
+}
+
+/** The room: players, then lobby, play or results depending on the game phase. */
+@Composable
+private fun TableContent(state: UiState, game: Game, onIntent: (GameIntent) -> Unit, onLeave: () -> Unit) {
+    val canAct = state.isConnected && !state.isBusy
+    val isHost = game.myId == game.hostId
+
+    Text("Room ${game.code} · Round ${game.round}", style = MaterialTheme.typography.titleLarge)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton({ onIntent(GameIntent.ShareInvite) }) { Text("Invite friends") }
+        TextButton(onLeave) { Text("Leave table") }
+    }
+
+    game.players.forEach { player ->
+        ElevatedCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp)) {
+                val tags = buildString {
+                    if (player.id == game.myId) append(" (you)")
+                    if (player.id == game.hostId) append(" · host")
+                    if (player.id == game.turnId && game.phase == Game.PHASE_PLAY) append(" · TURN")
+                }
+                Text(player.name + tags)
+                val status = if (player.isOut) "Eliminated" else "${player.count} cards"
+                Text("${player.score} pts · $status · ${if (player.isConnected) "online" else "offline"}")
+                if (game.phase == Game.PHASE_LOBBY && isHost && !player.isConnected) {
+                    TextButton({ onIntent(GameIntent.SendAction(ActionType.REMOVE, player.id)) }, enabled = canAct) {
+                        Text("Remove player")
+                    }
+                }
+            }
+        }
+    }
+
+    when (game.phase) {
+        Game.PHASE_LOBBY -> {
+            Text("Waiting for friends. Only the host can start.")
+            val canStart = canAct && isHost && game.players.size >= 2 && game.players.all { it.isConnected }
+            Button({ onIntent(GameIntent.SendAction(ActionType.START)) }, enabled = canStart) { Text("Start game") }
+        }
+        Game.PHASE_PLAY -> PlayContent(state, game, canAct, onIntent)
+        Game.PHASE_RESULTS, Game.PHASE_FINISHED -> ResultsContent(game, canAct && isHost, onIntent)
+    }
+
+    HorizontalDivider()
+    RulesSummary(game)
+}
+
+/** Turn controls: draw sources, hand, play, declare and end-turn buttons. */
+@Composable
+private fun PlayContent(state: UiState, game: Game, canAct: Boolean, onIntent: (GameIntent) -> Unit) {
+    val myTurn = canAct && game.isMyTurn
+    val whoseTurn = if (game.isMyTurn) "Your turn" else "${game.players.find { it.id == game.turnId }?.name ?: "Player"}'s turn"
+    val step = when (game.stage) {
+        Game.STAGE_DISCARD -> "play cards"
+        Game.STAGE_DRAW -> "draw one card"
+        else -> "declare or end turn"
+    }
+    Text("$whoseTurn · $step", style = MaterialTheme.typography.titleMedium)
+    Text(game.message)
+
+    Button({ onIntent(GameIntent.SendAction(ActionType.DRAW)) }, enabled = myTurn && game.stage == Game.STAGE_DRAW) {
+        Text("Draw from deck · ${game.deckCount} left")
+    }
+    Text("Previous play · available to draw")
+    CardRow(game.available, enabled = myTurn && game.stage == Game.STAGE_DRAW) {
+        onIntent(GameIntent.SendAction(ActionType.DRAW, it))
+    }
+    if (game.pending.isNotEmpty()) {
+        Text("Current play · cannot be drawn")
+        CardRow(game.pending)
+    }
+
+    Text("Your hand · ${game.handTotal} points", style = MaterialTheme.typography.titleMedium)
+    val sortedHand = game.hand.sortedWith(compareBy<Card> { it.rank }.thenBy { it.suit })
+    CardRow(sortedHand, state.selectedCardIds, enabled = myTurn && game.stage == Game.STAGE_DISCARD) {
+        onIntent(GameIntent.ToggleCard(it))
+    }
+    Button(
+        { onIntent(GameIntent.SendAction(ActionType.PLAY)) },
+        enabled = myTurn && game.stage == Game.STAGE_DISCARD && state.selectedCardIds.isNotEmpty(),
+    ) { Text("Play selected (${state.selectedCardIds.size})") }
+    OutlinedButton({ onIntent(GameIntent.RequestDeclare) }, enabled = canAct && game.canDeclare) {
+        Text("Declare ${game.handTotal}")
+    }
+    Text("Declarations unlock on your third turn of each round; the server checks this.", style = MaterialTheme.typography.bodySmall)
+    if (game.stage == Game.STAGE_DECLARE) {
+        Button({ onIntent(GameIntent.SendAction(ActionType.END)) }, enabled = myTurn) { Text("End turn") }
+    }
+}
+
+/** Round or game result with every revealed hand and its score change. */
+@Composable
+private fun ResultsContent(game: Game, canAdvance: Boolean, onIntent: (GameIntent) -> Unit) {
+    if (game.phase == Game.PHASE_FINISHED) {
+        val winner = game.players.find { it.id == game.winnerId }?.name ?: "Nobody"
+        Text("$winner wins the game!", style = MaterialTheme.typography.headlineSmall)
+    }
+    Text(game.message)
+    game.result?.let { result ->
+        Text("${result.declarer} declared ${result.total} · ${if (result.wasCaught) "caught" else "successful"}")
+        result.hands.forEach { hand ->
+            Text("${hand.name} · hand total ${hand.total}", style = MaterialTheme.typography.titleMedium)
+            CardRow(hand.hand)
+            val score = hand.scoring
+            val halved = if (score.wasHalved) " → halved" else ""
+            val eliminated = if (score.isOut) " · ELIMINATED" else ""
+            Text("${score.before} + ${score.added}$halved = ${score.after}$eliminated")
+        }
+    }
+    if (game.phase == Game.PHASE_RESULTS) {
+        Button({ onIntent(GameIntent.SendAction(ActionType.NEXT)) }, enabled = canAdvance) { Text("Next round") }
+    }
+}
+
+@Composable
+private fun RulesSummary(game: Game) {
+    Text("Rules", style = MaterialTheme.typography.titleMedium)
+    Text("Play a single card, a pair, three or four of a kind, or a same-suit run of 3 or more. Ace is low or high, with no wraparound. Then draw exactly one card from the deck or the previous play, never your own current play.")
+    Text("A tied or lower opponent catches your declaration. If caught, you add your total plus the highest other active total. Positive exact multiples of 50 halve once, then scores over 200 are eliminated.")
+    val timing = if (game.settings.declareTiming == Settings.DECLARE_AFTER) "after playing and drawing" else "at the start of your turn"
+    val others = if (game.settings.scoreOthers) "score their hand totals" else "score zero"
+    Text("Declaring: $timing. On a successful declaration, opponents $others.")
+    Text("The server keeps rooms in memory, so restarting it ends all games.", style = MaterialTheme.typography.bodySmall)
+}
+
+/** A horizontally scrolling row of cards. Tappable only when [enabled]. */
+@Composable
+private fun CardRow(
+    cards: List<Card>,
+    selectedIds: Set<String> = emptySet(),
+    enabled: Boolean = false,
+    onClick: (String) -> Unit = {},
+) {
+    if (cards.isEmpty()) {
+        Text("No cards", style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(cards, key = { it.id }) { card ->
+            val isSelected = card.id in selectedIds
+            val isRed = card.suit == "♥" || card.suit == "♦"
+            val textColor = if (isRed) RedSuitColor else MaterialTheme.colorScheme.onSurface
+            OutlinedButton(
+                onClick = { onClick(card.id) },
+                enabled = enabled,
+                modifier = Modifier.height(CardHeight).widthIn(min = 64.dp),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = textColor,
+                    disabledContentColor = textColor,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ),
+            ) { Text(card.label + if (isSelected) " ✓" else "", style = MaterialTheme.typography.titleLarge) }
+        }
+    }
+}
