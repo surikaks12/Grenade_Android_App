@@ -19,6 +19,18 @@ Phone --callable function `action`--> Cloud Function (rules, shuffle, scoring)
 - `database.rules.json`: clients can read only their own view and cannot write anything.
 - `app/`: MVI client. `GameIntent` goes to `GameViewModel`, then the repository, and a reducer turns the private view into `UiState`.
 
+## The app screens
+
+- **Splash:** about 4 seconds. Five cards fan out, GRENADE appears under them, a fuse burns down, then a flash. Tap to skip. It does not replay on rotation. (`ui/SplashScreen.kt`)
+- **First page:** the game logo, a name box, then **Create new room** and **Join or resume** side by side, and a collapsible **How to play** card (`ui/HowToPlaySection.kt`).
+- **Join page:** opens from Join or resume. Enter the six-character room code (pre-filled with your last room) and tap **Join or resume**. **Back** returns to the first page.
+- **Table:** lobby, play, results and game-over screens. **Back to start** (top left, or the phone's back gesture) asks for confirmation, then returns to the first page. Your seat stays in the room, so use Join or resume with the same code to return.
+- **Errors:** invalid moves and connection problems appear as a red message pinned to the bottom of the screen, stay visible while you scroll, and disappear after a few seconds.
+
+### Room options
+
+The app no longer shows room option checkboxes. New rooms are created with fixed defaults: opponents **score their hands** on a successful declaration, and declaring happens **at the start of a turn** (not after discarding and drawing). The backend still supports the other settings; to offer them again, re-add the options to the first page and pass them in the create request.
+
 ## Set up the backend (one time)
 
 The project id in `.firebaserc` is `grenade-4d3b1`. In the Firebase console:
@@ -48,7 +60,7 @@ Git will ignore the file, so it will not be committed by accident.
 
 ## Build and run the app
 
-Requires Android Studio, JDK 17+, and Android SDK 36. Add `google-services.json` as described above, open the project, let Gradle sync, and run on two devices or emulators. One player taps **Create room** and shares the six-character code; the others tap **Join**.
+Requires Android Studio, JDK 17+, and Android SDK 36 (minimum Android 8.0, API 26). Add `google-services.json` as described above, open the project, let Gradle sync, and run on two devices or emulators. One player enters a name and taps **Create new room**, then shares the six-character code (the **Invite friends** button sends it as text). The others enter a name, tap **Join or resume**, and type the code.
 
 ```sh
 ./gradlew testDebugUnitTest assembleDebug
@@ -78,11 +90,11 @@ Then run `./gradlew bundleRelease`. Release builds enable R8 shrinking.
 
 ## Before publishing to Google Play
 
-- Launcher icon, screenshots, store listing, content rating, signed release bundle.
+- The launcher icon is a green grenade with five fanned cards (adaptive vector in `res/drawable` and `res/mipmap-anydpi-v26`). Still needed: a 512 x 512 PNG store icon (Android Studio: right-click `res`, then New, then Image Asset), screenshots, store listing, content rating, signed release bundle.
 - Privacy policy URL and Data safety form (player names and an anonymous account id are sent to Firebase).
 - Check Google Play's current target API requirement.
 - App Check and API key restrictions (above).
-- Real-device tests: create/join, both declaration modes, reconnect, rotation, offline, airplane mode, small screens, TalkBack.
+- Real-device tests: create/join, both declaration modes, reconnect, rotation, offline, airplane mode, small screens (the two first-page buttons side by side, the card fan on the splash), TalkBack.
 - Choose a license; none is included.
 
 ## Known limitations
