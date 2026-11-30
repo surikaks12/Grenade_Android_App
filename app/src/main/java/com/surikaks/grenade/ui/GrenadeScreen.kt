@@ -62,7 +62,7 @@ private val ConnectedColor = Color(0xFF83D4B0)
 private val ErrorBannerColor = Color(0xFFC62828)
 private val ErrorBannerTextColor = Color.White
 
-// Playing-card appearance.
+// Playing-card appearance (results screen).
 private val CardWidth = 58.dp
 private val CardHeight = 84.dp
 private val CardCornerRadius = 8.dp
@@ -231,7 +231,7 @@ private fun JoinPage(state: UiState, onIntent: (GameIntent) -> Unit, onBack: () 
     }
 }
 
-/** The room: players, then lobby, play or results depending on the game phase. */
+/** The room: a poker table in the lobby and during play; a results list when a round or game ends. */
 @Composable
 private fun TableContent(state: UiState, game: Game, onIntent: (GameIntent) -> Unit, onBack: () -> Unit) {
     val canAct = state.isConnected && !state.isBusy
@@ -243,75 +243,41 @@ private fun TableContent(state: UiState, game: Game, onIntent: (GameIntent) -> U
     }
     Text("Room ${game.code} · Round ${game.round}", style = MaterialTheme.typography.titleLarge)
 
-    game.players.forEach { player ->
-        ElevatedCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp)) {
-                val tags = buildString {
-                    if (player.id == game.myId) append(" (you)")
-                    if (player.id == game.hostId) append(" · host")
-                    if (player.id == game.turnId && game.phase == Game.PHASE_PLAY) append(" · TURN")
-                }
-                Text(player.name + tags)
-                val status = if (player.isOut) "Eliminated" else "${player.count} cards"
-                Text("${player.score} pts · $status")
-            }
-        }
-    }
-
     when (game.phase) {
         Game.PHASE_LOBBY -> {
+            PokerTable(game) {
+                Text("Waiting for players", color = Color.White.copy(alpha = 0.85f))
+            }
             Text("Waiting for friends. Only the host can start.")
             val canStart = canAct && isHost && game.players.size >= 2
             Button({ onIntent(GameIntent.SendAction(ActionType.START)) }, enabled = canStart) { Text("Start game") }
         }
-        Game.PHASE_PLAY -> PlayContent(state, game, canAct, onIntent)
-        Game.PHASE_RESULTS, Game.PHASE_FINISHED -> ResultsContent(game, canAct && isHost, onIntent)
+        Game.PHASE_PLAY -> PokerPlayArea(state, game, canAct, onIntent)
+        Game.PHASE_RESULTS, Game.PHASE_FINISHED -> {
+            PlayerList(game)
+            ResultsContent(game, canAct && isHost, onIntent)
+        }
     }
 
     HorizontalDivider()
     RulesSummary(game)
 }
 
-/** Turn controls: draw sources, hand, play, declare and end-turn buttons. */
+/** Everyone's score and card count, used on the results screen. */
 @Composable
-private fun PlayContent(state: UiState, game: Game, canAct: Boolean, onIntent: (GameIntent) -> Unit) {
-    val myTurn = canAct && game.isMyTurn
-    val whoseTurn = if (game.isMyTurn) "Your turn" else "${game.players.find { it.id == game.turnId }?.name ?: "Player"}'s turn"
-    val step = when (game.stage) {
-        Game.STAGE_DISCARD -> "play cards"
-        Game.STAGE_DRAW -> "draw one card"
-        else -> "declare or end turn"
-    }
-    Text("$whoseTurn · $step", style = MaterialTheme.typography.titleMedium)
-    Text(game.message)
-
-    Button({ onIntent(GameIntent.SendAction(ActionType.DRAW)) }, enabled = myTurn && game.stage == Game.STAGE_DRAW) {
-        Text("Draw from deck · ${game.deckCount} left")
-    }
-    Text("Previous play · available to draw")
-    CardRow(game.available, enabled = myTurn && game.stage == Game.STAGE_DRAW) {
-        onIntent(GameIntent.SendAction(ActionType.DRAW, it))
-    }
-    if (game.pending.isNotEmpty()) {
-        Text("Current play · cannot be drawn")
-        CardRow(game.pending)
-    }
-
-    Text("Your hand · ${game.handTotal} points", style = MaterialTheme.typography.titleMedium)
-    val sortedHand = game.hand.sortedWith(compareBy<Card> { it.rank }.thenBy { it.suit })
-    CardRow(sortedHand, state.selectedCardIds, enabled = myTurn && game.stage == Game.STAGE_DISCARD) {
-        onIntent(GameIntent.ToggleCard(it))
-    }
-    Button(
-        { onIntent(GameIntent.SendAction(ActionType.PLAY)) },
-        enabled = myTurn && game.stage == Game.STAGE_DISCARD && state.selectedCardIds.isNotEmpty(),
-    ) { Text("Play selected (${state.selectedCardIds.size})") }
-    OutlinedButton({ onIntent(GameIntent.RequestDeclare) }, enabled = canAct && game.canDeclare) {
-        Text("Declare ${game.handTotal}")
-    }
-    Text("Declarations unlock on your third turn of each round; the referee checks this.", style = MaterialTheme.typography.bodySmall)
-    if (game.stage == Game.STAGE_DECLARE) {
-        Button({ onIntent(GameIntent.SendAction(ActionType.END)) }, enabled = myTurn) { Text("End turn") }
+private fun PlayerList(game: Game) {
+    game.players.forEach { player ->
+        ElevatedCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp)) {
+                val tags = buildString {
+                    if (player.id == game.myId) append(" (you)")
+                    if (player.id == game.hostId) append(" · host")
+                }
+                Text(player.name + tags)
+                val status = if (player.isOut) "Eliminated" else "${player.count} cards"
+                Text("${player.score} pts · $status")
+            }
+        }
     }
 }
 

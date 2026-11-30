@@ -1,0 +1,548 @@
+package com.surikaks.grenade.ui
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
+import androidx.compose.ui.zIndex
+import com.surikaks.grenade.domain.Card
+import com.surikaks.grenade.domain.Game
+import com.surikaks.grenade.feature.ActionType
+import com.surikaks.grenade.feature.GameIntent
+import com.surikaks.grenade.feature.UiState
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+// Table look.
+private val FeltColor = Color(0xFF1B6B3A)
+private val WoodColor = Color(0xFF5D3A1A)
+private val Gold = Color(0xFFFFC107)
+private val BubbleColor = Color(0xFFFFF8E1)
+private val BubbleInk = Color(0xFF3E2723)
+private val AvatarColors = listOf(
+    Color(0xFF5C6BC0), Color(0xFFEF5350), Color(0xFF26A69A), Color(0xFFAB47BC),
+    Color(0xFFFFA726), Color(0xFF42A5F5), Color(0xFF8D6E63), Color(0xFF66BB6A),
+)
+
+// Table geometry.
+private val TableHeight = 340.dp
+private val FeltTop = 36.dp
+private val FeltHeight = 300.dp
+
+// Cards.
+private val CardFace = Color(0xFFFAFAFA)
+private val CardEdge = Color(0xFF9E9E9E)
+private val InkBlack = Color(0xFF1B1B1F)
+private val InkRed = Color(0xFFC62828)
+private val CardBackColor = Color(0xFF1E3A8A)
+private val CardBackAccent = Color(0xFF93C5FD)
+private val TableCardWidth = 44.dp
+private val TableCardHeight = 64.dp
+private val HandCardWidth = 66.dp
+private val HandCardHeight = 96.dp
+private val HandSpacing = 46.dp
+private val HandAreaHeight = 170.dp
+private val HandBaseY = 40.dp
+private val SelectedLift = 30.dp
+private const val FLIGHT_MILLIS = 550
+
+/** A card travelling across the table: from the deck (card is null, shown face down) or from the previous play. */
+private data class Flight(val id: Long, val from: Offset, val to: Offset, val card: Card?)
+
+/**
+ * The table: green felt oval, a dealer at the top, opponents seated around it, and [center] drawn on the felt.
+ * Seats start with the player after you and go clockwise.
+ */
+@Composable
+fun PokerTable(game: Game, modifier: Modifier = Modifier, center: @Composable BoxScope.() -> Unit) {
+    BoxWithConstraints(modifier.fillMaxWidth().height(TableHeight)) {
+        val compact = game.players.size > 5
+        val seatWidth = if (compact) 60.dp else 72.dp
+        val seatHeight = if (compact) 56.dp else 72.dp
+        val cx = maxWidth / 2
+        val cy = FeltTop + FeltHeight / 2
+        val rx = maxWidth / 2 - seatWidth / 2 - 2.dp
+        val ry = FeltHeight / 2 - seatHeight / 2 - 8.dp
+
+        Surface(
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = FeltTop).fillMaxWidth().height(FeltHeight),
+            shape = RoundedCornerShape(FeltHeight / 2),
+            color = FeltColor,
+            border = BorderStroke(6.dp, WoodColor),
+            shadowElevation = 6.dp,
+        ) {}
+        Box(
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = FeltTop).fillMaxWidth().height(FeltHeight),
+            contentAlignment = Alignment.Center,
+            content = center,
+        )
+
+        // Dealer at the top of the table, with the game message as a speech bubble.
+        Text(
+            text = "Dealer",
+            color = Color.White,
+            fontSize = 11.sp,
+            textAlign = TextAlign.End,
+            modifier = Modifier.align(Alignment.TopStart).offset(x = cx - 28.dp - 50.dp, y = 12.dp).width(50.dp),
+        )
+        Box(
+            modifier = Modifier.align(Alignment.TopCenter).size(40.dp).background(WoodColor, CircleShape)
+                .border(3.dp, Gold, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { Text("\uD83E\uDD35", fontSize = 22.sp) }
+        Surface(
+            modifier = Modifier.align(Alignment.TopStart).offset(x = cx + 28.dp, y = 2.dp).width(maxWidth - cx - 36.dp),
+            shape = RoundedCornerShape(10.dp),
+            color = BubbleColor,
+        ) {
+            Text(
+                text = game.message,
+                color = BubbleInk,
+                fontSize = 11.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+        }
+
+        // Opponents around the felt. With many players, every second seat sits on an inner ring.
+        val meIndex = game.players.indexOfFirst { it.id == game.myId }
+        val ordered = if (meIndex >= 0) game.players.drop(meIndex + 1) + game.players.take(meIndex) else game.players
+        val count = ordered.size
+        ordered.forEachIndexed { index, player ->
+            val angle = if (count == 1) 90.0 else 165.0 - index * (150.0 / (count - 1))
+            val rad = Math.toRadians(angle)
+            val inner = count >= 5 && index % 2 == 1
+            val seatRx = if (inner) rx * 0.84f else rx
+            val seatRy = if (inner) ry * 0.8f else ry
+            val x = cx + seatRx * cos(rad).toFloat() - seatWidth / 2
+            val y = cy - seatRy * sin(rad).toFloat() - seatHeight / 2
+            val tags = if (player.id == game.hostId) " \u2605" else ""
+            Seat(
+                name = player.name + tags,
+                info = "\uD83C\uDCCF${player.count} \u00b7 ${player.score} pts",
+                isOut = player.isOut,
+                isTurn = player.id == game.turnId && game.phase == Game.PHASE_PLAY,
+                compact = compact,
+                width = seatWidth,
+                modifier = Modifier.offset(x = x, y = y),
+            )
+        }
+    }
+}
+
+@Composable
+private fun Seat(
+    name: String,
+    info: String,
+    isOut: Boolean,
+    isTurn: Boolean,
+    compact: Boolean,
+    width: Dp,
+    modifier: Modifier,
+) {
+    val avatar = if (compact) 32.dp else 40.dp
+    Column(
+        modifier = modifier.width(width).alpha(if (isOut) 0.45f else 1f),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier.size(avatar)
+                .background(AvatarColors[abs(name.hashCode()) % AvatarColors.size], CircleShape)
+                .border(if (isTurn) 3.dp else 1.dp, if (isTurn) Gold else Color.White.copy(alpha = 0.6f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(name.firstOrNull()?.uppercase() ?: "?", color = Color.White, fontWeight = FontWeight.Bold)
+        }
+        Text(name, color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (!compact) {
+            Text(if (isOut) "Out" else info, color = Color.White.copy(alpha = 0.8f), fontSize = 10.sp, maxLines = 1)
+        }
+    }
+}
+
+/**
+ * The play screen: the table with deck and previous play in the middle, your hand as a fan below it,
+ * and the play, declare and end-turn buttons. Drawing a card animates it flying into your hand.
+ */
+@Composable
+fun PokerPlayArea(state: UiState, game: Game, canAct: Boolean, onIntent: (GameIntent) -> Unit) {
+    val myTurn = canAct && game.isMyTurn
+    val canDraw = myTurn && game.stage == Game.STAGE_DRAW
+    val canSelect = myTurn && game.stage == Game.STAGE_DISCARD
+    val density = LocalDensity.current
+
+    var rootOrigin by remember { mutableStateOf(Offset.Zero) }
+    var deckPos by remember { mutableStateOf(Offset.Zero) }
+    var handPos by remember { mutableStateOf(Offset.Zero) }
+    var handSize by remember { mutableStateOf(IntSize.Zero) }
+    val availablePos = remember { mutableStateMapOf<String, Offset>() }
+    val flights = remember { mutableStateListOf<Flight>() }
+    var nextFlightId by remember { mutableStateOf(0L) }
+
+    fun startFlight(from: Offset, card: Card?) {
+        val cardWidth = with(density) { TableCardWidth.toPx() }
+        val cardHeight = with(density) { TableCardHeight.toPx() }
+        val to = Offset(
+            handPos.x + handSize.width / 2f - cardWidth / 2f,
+            handPos.y + handSize.height * 0.6f - cardHeight / 2f,
+        )
+        flights.add(Flight(nextFlightId++, from, to, card))
+    }
+
+    val whoseTurn = if (game.isMyTurn) "Your turn" else "${game.players.find { it.id == game.turnId }?.name ?: "Player"}'s turn"
+    val step = when (game.stage) {
+        Game.STAGE_DISCARD -> "play cards"
+        Game.STAGE_DRAW -> "draw one card"
+        else -> "declare or end turn"
+    }
+    val sortedHand = game.hand.sortedWith(compareBy<Card> { it.rank }.thenBy { it.suit })
+    val flyingIds = flights.mapNotNull { it.card?.id }.toSet()
+
+    Box(Modifier.fillMaxWidth().onGloballyPositioned { rootOrigin = it.positionInWindow() }) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("$whoseTurn \u00b7 $step", style = MaterialTheme.typography.titleMedium)
+            PokerTable(game) {
+                TableCenter(
+                    game = game,
+                    canDraw = canDraw,
+                    hiddenIds = flyingIds,
+                    onDeckPositioned = { deckPos = it },
+                    onAvailablePositioned = { id, pos -> availablePos[id] = pos },
+                    onDeckClick = {
+                        onIntent(GameIntent.SendAction(ActionType.DRAW))
+                        startFlight(deckPos, null)
+                    },
+                    onPickAvailable = { card ->
+                        onIntent(GameIntent.SendAction(ActionType.DRAW, card.id))
+                        availablePos[card.id]?.let { startFlight(it, card) }
+                    },
+                )
+            }
+            Text("Your hand \u00b7 ${game.handTotal} points", style = MaterialTheme.typography.titleMedium)
+            HandFan(
+                cards = sortedHand,
+                selectedIds = state.selectedCardIds,
+                enabled = canSelect,
+                onToggle = { onIntent(GameIntent.ToggleCard(it)) },
+                modifier = Modifier.onGloballyPositioned {
+                    handPos = it.positionInWindow()
+                    handSize = it.size
+                },
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    { onIntent(GameIntent.SendAction(ActionType.PLAY)) },
+                    enabled = canSelect && state.selectedCardIds.isNotEmpty(),
+                ) { Text("Play selected (${state.selectedCardIds.size})") }
+                OutlinedButton({ onIntent(GameIntent.RequestDeclare) }, enabled = canAct && game.canDeclare) {
+                    Text("Declare ${game.handTotal}")
+                }
+            }
+            Text("Declarations unlock on your third turn of each round; the referee checks this.", style = MaterialTheme.typography.bodySmall)
+            if (game.stage == Game.STAGE_DECLARE) {
+                Button({ onIntent(GameIntent.SendAction(ActionType.END)) }, enabled = myTurn) { Text("End turn") }
+            }
+        }
+        flights.forEach { flight ->
+            key(flight.id) { FlyingCard(flight, rootOrigin) { flights.remove(flight) } }
+        }
+    }
+}
+
+/** Deck on the left, previous play (open cards you may draw) on the right, your current play underneath. */
+@Composable
+private fun TableCenter(
+    game: Game,
+    canDraw: Boolean,
+    hiddenIds: Set<String>,
+    onDeckPositioned: (Offset) -> Unit,
+    onAvailablePositioned: (String, Offset) -> Unit,
+    onDeckClick: () -> Unit,
+    onPickAvailable: (Card) -> Unit,
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Deck", color = Color.White, fontSize = 10.sp)
+                Box(
+                    modifier = Modifier
+                        .size(TableCardWidth + 6.dp, TableCardHeight + 6.dp)
+                        .onGloballyPositioned { onDeckPositioned(it.positionInWindow()) }
+                        .then(if (canDraw) Modifier.border(2.dp, Gold, RoundedCornerShape(8.dp)) else Modifier)
+                        .clickable(enabled = canDraw, onClick = onDeckClick),
+                ) {
+                    CardBack(TableCardWidth, TableCardHeight, Modifier.offset(0.dp, 0.dp))
+                    CardBack(TableCardWidth, TableCardHeight, Modifier.offset(3.dp, 3.dp))
+                    CardBack(TableCardWidth, TableCardHeight, Modifier.offset(6.dp, 6.dp))
+                }
+                Text("${game.deckCount} left", color = Color.White, fontSize = 10.sp)
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Previous play", color = Color.White, fontSize = 10.sp)
+                if (game.available.isEmpty()) {
+                    Text("No cards", color = Color.White.copy(alpha = 0.7f), fontSize = 10.sp, modifier = Modifier.padding(top = 20.dp))
+                } else {
+                    OverlappedCards(
+                        cards = game.available,
+                        cardWidth = TableCardWidth,
+                        cardHeight = TableCardHeight,
+                        maxTotalWidth = 120.dp,
+                        maxStep = 26.dp,
+                        highlight = canDraw,
+                        hiddenIds = hiddenIds,
+                        onPositioned = onAvailablePositioned,
+                        onClick = if (canDraw) onPickAvailable else null,
+                    )
+                }
+            }
+        }
+        if (game.pending.isNotEmpty()) {
+            Text("Current play", color = Color.White.copy(alpha = 0.8f), fontSize = 10.sp)
+            OverlappedCards(
+                cards = game.pending,
+                cardWidth = 32.dp,
+                cardHeight = 46.dp,
+                maxTotalWidth = 120.dp,
+                maxStep = 16.dp,
+                highlight = false,
+                hiddenIds = emptySet(),
+                onPositioned = { _, _ -> },
+                onClick = null,
+            )
+        }
+    }
+}
+
+@Composable
+private fun OverlappedCards(
+    cards: List<Card>,
+    cardWidth: Dp,
+    cardHeight: Dp,
+    maxTotalWidth: Dp,
+    maxStep: Dp,
+    highlight: Boolean,
+    hiddenIds: Set<String>,
+    onPositioned: (String, Offset) -> Unit,
+    onClick: ((Card) -> Unit)?,
+) {
+    val step = if (cards.size <= 1) 0.dp else minOf(maxStep, (maxTotalWidth - cardWidth) / (cards.size - 1))
+    Box(Modifier.width(cardWidth + step * (cards.size - 1)).height(cardHeight)) {
+        cards.forEachIndexed { index, card ->
+            key(card.id) {
+                Box(
+                    modifier = Modifier
+                        .offset(x = step * index)
+                        .alpha(if (card.id in hiddenIds) 0f else 1f)
+                        .onGloballyPositioned { onPositioned(card.id, it.positionInWindow()) }
+                        .clickable(enabled = onClick != null) { onClick?.invoke(card) },
+                ) {
+                    CardFaceView(
+                        card = card,
+                        width = cardWidth,
+                        height = cardHeight,
+                        rankSize = if (cardWidth < 40.dp) 9.sp else 12.sp,
+                        suitSize = if (cardWidth < 40.dp) 14.sp else 20.sp,
+                        highlight = highlight,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Your hand as a fan. Tapping a card toggles it, and a selected card rises out of the fan. */
+@Composable
+private fun HandFan(
+    cards: List<Card>,
+    selectedIds: Set<String>,
+    enabled: Boolean,
+    onToggle: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier.fillMaxWidth().height(HandAreaHeight)) {
+        val count = cards.size
+        val mid = (count - 1) / 2f
+        val spacing = if (count <= 1) 0.dp else minOf(HandSpacing, (maxWidth - HandCardWidth - 8.dp) / (count - 1))
+        val angleStep = if (count <= 1) 0f else minOf(8f, 44f / (count - 1))
+        cards.forEachIndexed { index, card ->
+            key(card.id) {
+                val fromMid = index - mid
+                FanCard(
+                    card = card,
+                    selected = card.id in selectedIds,
+                    enabled = enabled,
+                    x = maxWidth / 2 + spacing * fromMid - HandCardWidth / 2,
+                    baseY = HandBaseY + (fromMid * fromMid * 2.2f).dp,
+                    angle = fromMid * angleStep,
+                    order = index.toFloat(),
+                    onClick = { onToggle(card.id) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FanCard(
+    card: Card,
+    selected: Boolean,
+    enabled: Boolean,
+    x: Dp,
+    baseY: Dp,
+    angle: Float,
+    order: Float,
+    onClick: () -> Unit,
+) {
+    val lift by animateDpAsState(if (selected) -SelectedLift else 0.dp, label = "cardLift")
+    Box(
+        modifier = Modifier
+            .offset(x = x, y = baseY + lift)
+            .zIndex(if (selected) 100f else order)
+            .graphicsLayer {
+                rotationZ = angle
+                transformOrigin = TransformOrigin(0.5f, 1.5f)
+            }
+            .clickable(enabled = enabled, onClick = onClick),
+    ) {
+        CardFaceView(card, HandCardWidth, HandCardHeight, rankSize = 18.sp, suitSize = 30.sp, highlight = selected)
+    }
+}
+
+/** The card in flight from the deck or the previous play into your hand. */
+@Composable
+private fun FlyingCard(flight: Flight, rootOrigin: Offset, onDone: () -> Unit) {
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(flight.id) {
+        progress.animateTo(1f, tween(durationMillis = FLIGHT_MILLIS, easing = FastOutSlowInEasing))
+        onDone()
+    }
+    val arc = with(LocalDensity.current) { 36.dp.toPx() }
+    Box(
+        modifier = Modifier
+            .offset {
+                val p = progress.value
+                IntOffset(
+                    (lerp(flight.from.x, flight.to.x, p) - rootOrigin.x).roundToInt(),
+                    (lerp(flight.from.y, flight.to.y, p) - rootOrigin.y - sin(PI.toFloat() * p) * arc).roundToInt(),
+                )
+            }
+            .zIndex(1000f)
+            .graphicsLayer {
+                val scale = 1f + 0.45f * progress.value
+                scaleX = scale
+                scaleY = scale
+                rotationZ = -8f * progress.value
+            },
+    ) {
+        if (flight.card == null) {
+            CardBack(TableCardWidth, TableCardHeight)
+        } else {
+            CardFaceView(flight.card, TableCardWidth, TableCardHeight, rankSize = 12.sp, suitSize = 20.sp)
+        }
+    }
+}
+
+@Composable
+private fun CardBack(width: Dp, height: Dp, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier.size(width, height),
+        shape = RoundedCornerShape(6.dp),
+        color = CardBackColor,
+        border = BorderStroke(2.dp, Color.White),
+        shadowElevation = 3.dp,
+    ) {
+        Box(Modifier.fillMaxSize().padding(4.dp).border(1.dp, CardBackAccent, RoundedCornerShape(3.dp)))
+    }
+}
+
+@Composable
+private fun CardFaceView(
+    card: Card,
+    width: Dp,
+    height: Dp,
+    rankSize: TextUnit,
+    suitSize: TextUnit,
+    modifier: Modifier = Modifier,
+    highlight: Boolean = false,
+) {
+    val ink = if (card.suit == "\u2665" || card.suit == "\u2666") InkRed else InkBlack
+    val rankText = when (card.rank) {
+        1 -> "A"
+        11 -> "J"
+        12 -> "Q"
+        13 -> "K"
+        else -> card.rank.toString()
+    }
+    Surface(
+        modifier = modifier.size(width, height),
+        shape = RoundedCornerShape(7.dp),
+        color = CardFace,
+        border = BorderStroke(if (highlight) 3.dp else 1.dp, if (highlight) Gold else CardEdge),
+        shadowElevation = if (highlight) 8.dp else 3.dp,
+    ) {
+        Box(Modifier.fillMaxSize().padding(3.dp)) {
+            Column(Modifier.align(Alignment.TopStart), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(rankText, color = ink, fontSize = rankSize, fontWeight = FontWeight.Bold)
+                Text(card.suit, color = ink, fontSize = rankSize * 0.8f)
+            }
+            Text(card.suit, color = ink, fontSize = suitSize, modifier = Modifier.align(Alignment.Center))
+        }
+    }
+}
