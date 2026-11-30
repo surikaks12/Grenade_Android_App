@@ -30,7 +30,7 @@ private const val ROOM_CODE_LENGTH = 6
 private const val MAX_NAME_LENGTH = 24
 
 /** Pause before each computer move, so the player can follow what happened. */
-private const val BOT_THINK_MS = 900L
+private const val BOT_THINK_MS = 1200L
 
 /** Holds the screen state, turns user intents into referee calls and applies private snapshots. */
 class GameViewModel(application: Application) : AndroidViewModel(application) {
