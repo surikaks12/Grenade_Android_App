@@ -78,7 +78,8 @@ private val CardEdgeColor = Color(0xFF9E9E9E)
 /**
  * Root screen. Without a room it shows the start page, or the join page after tapping Join or resume;
  * once a room snapshot arrives it shows the table, which fits the screen without scrolling, with the actions
- * pinned to the bottom. The settings and ? buttons are on every page.
+ * pinned to the bottom. The settings button is on every page. The main page has a How to play button that opens
+ * the swipeable slides; at the table the ? button opens the written rules.
  */
 @Composable
 fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
@@ -86,6 +87,7 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
     var showLeaveDialog by remember { mutableStateOf(false) }
     var showJoinPage by rememberSaveable { mutableStateOf(false) }
     var showRules by rememberSaveable { mutableStateOf(false) }
+    var showSlides by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var vibrationOn by remember { mutableStateOf(Haptics.isEnabled(context)) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -96,7 +98,7 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
         if (game != null) showJoinPage = false
     }
     // The phone's back gesture: join page -> start page, table -> confirm, then start page.
-    // (While the rules overlay is open, back closes the overlay first.)
+    // (While the rules or slides are open, back closes them first.)
     BackHandler(enabled = showJoinPage && game == null) { showJoinPage = false }
     BackHandler(enabled = game != null) { showLeaveDialog = true }
 
@@ -134,15 +136,11 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
                     if (showJoinPage) {
                         JoinPage(state, onIntent, onBack = { showJoinPage = false })
                     } else {
-                        StartPage(state, onIntent, onJoin = { showJoinPage = true })
+                        StartPage(state, onIntent, onJoin = { showJoinPage = true }, onHowToPlay = { showSlides = true })
                     }
                     LoadingBar(state)
                 }
-                HelpAndSettings(
-                    onHelp = { showRules = true },
-                    onSettings = { showSettings = true },
-                    modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
-                )
+                SettingsButton({ showSettings = true }, Modifier.align(Alignment.TopEnd).padding(12.dp))
             } else {
                 TableScreen(
                     state = state,
@@ -156,6 +154,7 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
         }
     }
 
+    if (showSlides) HowToPlaySlides(onClose = { showSlides = false })
     if (showRules) RulesOverlay(settings = game?.settings, onClose = { showRules = false })
     if (showSettings) {
         SettingsDialog(
@@ -207,12 +206,12 @@ private fun LoadingBar(state: UiState) {
 }
 
 /**
- * First page: the game logo, the name box, then Create new room and Join or resume side by side.
- * New rooms use the defaults: opponents score their hands on a successful declaration, and declaring
- * is allowed at the start of a turn (not after discarding and drawing).
+ * First page: the game logo, the name box, Create new room and Join or resume side by side, and a How to play
+ * button that opens the slides. New rooms use the defaults: opponents score their hands on a successful
+ * declaration, and declaring is allowed at the start of a turn (not after discarding and drawing).
  */
 @Composable
-private fun StartPage(state: UiState, onIntent: (GameIntent) -> Unit, onJoin: () -> Unit) {
+private fun StartPage(state: UiState, onIntent: (GameIntent) -> Unit, onJoin: () -> Unit, onHowToPlay: () -> Unit) {
     val enabled = state.isReady && !state.isBusy && !state.isConnecting
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -247,6 +246,7 @@ private fun StartPage(state: UiState, onIntent: (GameIntent) -> Unit, onJoin: ()
             modifier = Modifier.weight(1f),
         ) { Text("Join or resume", textAlign = TextAlign.Center) }
     }
+    OutlinedButton(onClick = onHowToPlay, modifier = Modifier.fillMaxWidth()) { Text("How to play") }
 }
 
 /** Second page: asks for the room code, then joins or resumes that room. */
