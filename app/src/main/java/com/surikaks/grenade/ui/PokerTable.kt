@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -80,6 +82,9 @@ private val AvatarColors = listOf(
     Color(0xFFFFA726), Color(0xFF42A5F5), Color(0xFF8D6E63), Color(0xFF66BB6A),
 )
 
+/** A true ellipse that fills its bounds (a rounded rectangle would give a pill shape on a wide box). */
+private val EllipseShape = GenericShape { size, _ -> addOval(Rect(0f, 0f, size.width, size.height)) }
+
 // Table geometry.
 private val TableHeight = 340.dp
 private val FeltTop = 36.dp
@@ -106,15 +111,15 @@ private const val FLIGHT_MILLIS = 550
 private data class Flight(val id: Long, val from: Offset, val to: Offset, val card: Card?)
 
 /**
- * The table: green felt oval, a dealer at the top, opponents seated around it, and [center] drawn on the felt.
- * Seats start with the player after you and go clockwise.
+ * The table: a green felt oval, the dealer at the top, the other players seated around it clockwise starting
+ * next to the dealer, and [center] drawn on the felt. Each seat shows a small fan with that player's card count.
  */
 @Composable
 fun PokerTable(game: Game, modifier: Modifier = Modifier, center: @Composable BoxScope.() -> Unit) {
     BoxWithConstraints(modifier.fillMaxWidth().height(TableHeight)) {
         val compact = game.players.size > 5
-        val seatWidth = if (compact) 60.dp else 72.dp
-        val seatHeight = if (compact) 56.dp else 72.dp
+        val seatWidth = if (compact) 76.dp else 90.dp
+        val seatHeight = if (compact) 52.dp else 70.dp
         val cx = maxWidth / 2
         val cy = FeltTop + FeltHeight / 2
         val rx = maxWidth / 2 - seatWidth / 2 - 2.dp
@@ -122,7 +127,7 @@ fun PokerTable(game: Game, modifier: Modifier = Modifier, center: @Composable Bo
 
         Surface(
             modifier = Modifier.align(Alignment.TopCenter).padding(top = FeltTop).fillMaxWidth().height(FeltHeight),
-            shape = RoundedCornerShape(FeltHeight / 2),
+            shape = EllipseShape,
             color = FeltColor,
             border = BorderStroke(6.dp, WoodColor),
             shadowElevation = 6.dp,
@@ -133,7 +138,7 @@ fun PokerTable(game: Game, modifier: Modifier = Modifier, center: @Composable Bo
             content = center,
         )
 
-        // Dealer at the top of the table, with the game message as a speech bubble.
+        // Dealer at the top of the table. The speech bubble only appears when there is a message.
         Text(
             text = "Dealer",
             color = Color.White,
@@ -146,37 +151,37 @@ fun PokerTable(game: Game, modifier: Modifier = Modifier, center: @Composable Bo
                 .border(3.dp, Gold, CircleShape),
             contentAlignment = Alignment.Center,
         ) { Text("\uD83E\uDD35", fontSize = 22.sp) }
-        Surface(
-            modifier = Modifier.align(Alignment.TopStart).offset(x = cx + 28.dp, y = 2.dp).width(maxWidth - cx - 36.dp),
-            shape = RoundedCornerShape(10.dp),
-            color = BubbleColor,
-        ) {
-            Text(
-                text = game.message,
-                color = BubbleInk,
-                fontSize = 11.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            )
+        if (game.message.isNotBlank()) {
+            Surface(
+                modifier = Modifier.align(Alignment.TopStart).offset(x = cx + 28.dp, y = 2.dp).width(maxWidth - cx - 36.dp),
+                shape = RoundedCornerShape(10.dp),
+                color = BubbleColor,
+            ) {
+                Text(
+                    text = game.message,
+                    color = BubbleInk,
+                    fontSize = 11.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
         }
 
-        // Opponents around the felt. With many players, every second seat sits on an inner ring.
+        // Players, clockwise from the dealer: the player after you sits first, then on around the table.
         val meIndex = game.players.indexOfFirst { it.id == game.myId }
         val ordered = if (meIndex >= 0) game.players.drop(meIndex + 1) + game.players.take(meIndex) else game.players
-        val count = ordered.size
+        val total = ordered.size
         ordered.forEachIndexed { index, player ->
-            val angle = if (count == 1) 90.0 else 165.0 - index * (150.0 / (count - 1))
-            val rad = Math.toRadians(angle)
-            val inner = count >= 5 && index % 2 == 1
-            val seatRx = if (inner) rx * 0.84f else rx
-            val seatRy = if (inner) ry * 0.8f else ry
-            val x = cx + seatRx * cos(rad).toFloat() - seatWidth / 2
-            val y = cy - seatRy * sin(rad).toFloat() - seatHeight / 2
+            // Angle measured clockwise from the top (the dealer), spread over 40 to 320 degrees.
+            val theta = Math.toRadians(40.0 + (index + 0.5) * 280.0 / total)
+            val x = cx + rx * sin(theta).toFloat() - seatWidth / 2
+            val y = cy - ry * cos(theta).toFloat() - seatHeight / 2
             val tags = if (player.id == game.hostId) " \u2605" else ""
             Seat(
                 name = player.name + tags,
-                info = "\uD83C\uDCCF${player.count} \u00b7 ${player.score} pts",
+                info = "${player.score} pts",
+                cardCount = player.count.toString().toIntOrNull() ?: 0,
                 isOut = player.isOut,
                 isTurn = player.id == game.turnId && game.phase == Game.PHASE_PLAY,
                 compact = compact,
@@ -191,6 +196,7 @@ fun PokerTable(game: Game, modifier: Modifier = Modifier, center: @Composable Bo
 private fun Seat(
     name: String,
     info: String,
+    cardCount: Int,
     isOut: Boolean,
     isTurn: Boolean,
     compact: Boolean,
@@ -198,21 +204,60 @@ private fun Seat(
     modifier: Modifier,
 ) {
     val avatar = if (compact) 32.dp else 40.dp
-    Column(
+    val column = if (compact) 44.dp else 52.dp
+    Row(
         modifier = modifier.width(width).alpha(if (isOut) 0.45f else 1f),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalAlignment = Alignment.Top,
     ) {
-        Box(
-            modifier = Modifier.size(avatar)
-                .background(AvatarColors[abs(name.hashCode()) % AvatarColors.size], CircleShape)
-                .border(if (isTurn) 3.dp else 1.dp, if (isTurn) Gold else Color.White.copy(alpha = 0.6f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(name.firstOrNull()?.uppercase() ?: "?", color = Color.White, fontWeight = FontWeight.Bold)
+        Column(Modifier.width(column), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                modifier = Modifier.size(avatar)
+                    .background(AvatarColors[abs(name.hashCode()) % AvatarColors.size], CircleShape)
+                    .border(if (isTurn) 3.dp else 1.dp, if (isTurn) Gold else Color.White.copy(alpha = 0.6f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(name.firstOrNull()?.uppercase() ?: "?", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+            Text(name, color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!compact) {
+                Text(if (isOut) "Out" else info, color = Color.White.copy(alpha = 0.8f), fontSize = 10.sp, maxLines = 1)
+            }
         }
-        Text(name, color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (!compact) {
-            Text(if (isOut) "Out" else info, color = Color.White.copy(alpha = 0.8f), fontSize = 10.sp, maxLines = 1)
+        if (!isOut) {
+            MiniFan(
+                count = cardCount,
+                cardWidth = if (compact) 14.dp else 16.dp,
+                width = if (compact) 28.dp else 34.dp,
+                height = if (compact) 30.dp else 36.dp,
+                modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+            )
+        }
+    }
+}
+
+/** A small fan of face-down cards showing how many cards a player holds. */
+@Composable
+private fun MiniFan(count: Int, cardWidth: Dp, width: Dp, height: Dp, modifier: Modifier = Modifier) {
+    val shown = count.coerceIn(0, 10)
+    val mid = (shown - 1) / 2f
+    val angleStep = if (shown <= 1) 0f else minOf(10f, 60f / (shown - 1))
+    val spacing = if (shown <= 1) 0.dp else minOf(4.dp, (width - cardWidth) / (shown - 1))
+    Box(modifier.size(width, height)) {
+        repeat(shown) { index ->
+            val fromMid = index - mid
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .offset(x = (width - cardWidth) / 2 + spacing * fromMid)
+                    .size(cardWidth, cardWidth * 1.5f)
+                    .graphicsLayer {
+                        rotationZ = fromMid * angleStep
+                        transformOrigin = TransformOrigin(0.5f, 1.3f)
+                    },
+                shape = RoundedCornerShape(3.dp),
+                color = CardBackColor,
+                border = BorderStroke(1.dp, Color.White),
+            ) {}
         }
     }
 }
