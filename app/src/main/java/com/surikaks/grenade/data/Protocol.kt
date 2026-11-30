@@ -2,6 +2,7 @@ package com.surikaks.grenade.data
 
 import com.surikaks.grenade.domain.Card
 import com.surikaks.grenade.domain.Game
+import com.surikaks.grenade.domain.LastDraw
 import com.surikaks.grenade.domain.Player
 import com.surikaks.grenade.domain.RevealedHand
 import com.surikaks.grenade.domain.RoundResult
@@ -51,6 +52,13 @@ private fun parsePlayer(json: JSONObject) = Player(
     count = json.getInt("count"),
 )
 
+private fun parseLastDraw(json: JSONObject) = LastDraw(
+    byId = json.optText("by"),
+    source = json.optText("source"),
+    card = json.optJSONObject("card")?.let(::parseCard),
+    seq = json.optLong("seq"),
+)
+
 /** Converts the server's `state` event payload into an immutable [Game]. Throws on malformed input. */
 fun parseGame(json: JSONObject): Game {
     val settings = json.optJSONObject("settings") ?: JSONObject()
@@ -74,5 +82,6 @@ fun parseGame(json: JSONObject): Game {
         players = json.optJSONArray("players").mapObjects(::parsePlayer),
         result = json.optJSONObject("result")?.let(::parseResult),
         winnerId = json.optText("winner"),
+        lastDraw = json.optJSONObject("lastDraw")?.let(::parseLastDraw),
     )
 }

@@ -70,7 +70,7 @@ function handle(room, uid, data) {
   }
 }
 
-/** What [player] is allowed to see: their own hand, public cards, counts and scores. */
+/** What [player] is allowed to see: their own hand, public cards, counts, scores and the last draw. */
 function snapshot(room, player) {
   return {
     code: room.code,
@@ -89,6 +89,7 @@ function snapshot(room, player) {
     players: room.players.map((p) => ({
       id: p.id, name: p.name, score: p.score, out: p.out, connected: true, count: p.hand.length,
     })),
+    lastDraw: room.lastDraw || null,
     result: room.result || null,
     winner: room.winner || '',
   };

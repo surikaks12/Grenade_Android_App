@@ -63,6 +63,17 @@ data class RoundResult(
 )
 
 /**
+ * The most recent draw, so every player can animate it. [source] is "deck" or "previous".
+ * [card] is only set for a draw from the previous play (those cards are public). [seq] increases with every draw.
+ */
+data class LastDraw(
+    val byId: String,
+    val source: String,
+    val card: Card?,
+    val seq: Long,
+)
+
+/**
  * Immutable snapshot of the room from the viewpoint of the local player.
  * The server is authoritative; the client never recomputes rules or scores.
  */
@@ -83,6 +94,7 @@ data class Game(
     val players: List<Player>,
     val result: RoundResult?,
     val winnerId: String,
+    val lastDraw: LastDraw? = null,
 ) {
     /** True while a round is running and it is the local player's turn. */
     val isMyTurn: Boolean get() = phase == PHASE_PLAY && turnId == myId

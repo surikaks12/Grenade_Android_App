@@ -78,6 +78,7 @@ function round(room) {
   room.deck = deck();
   room.discard = [];
   room.pending = [];
+  room.lastDraw = null;
   for (const p of room.players) {
     p.hand = p.out ? [] : room.deck.splice(0, HAND_SIZE);
     p.turnsStarted = 0;
@@ -132,7 +133,11 @@ function play(room, player, ids) {
   room.message = `${player.name} played ${cards.length} card(s).`;
 }
 
-/** Draw exactly one card from the deck or from the previous player's play. */
+/**
+ * Draw exactly one card from the deck or from the previous player's play.
+ * The draw is recorded in room.lastDraw so every player can animate where the card came from.
+ * A card taken from the previous play was already public, so it is included; a deck card is not.
+ */
 function draw(room, player, source, id) {
   if (room.phase !== 'play' || room.turn !== player.id || room.stage !== 'draw') {
     throw new GameError('Discard before drawing.');
@@ -148,6 +153,8 @@ function draw(room, player, source, id) {
     throw new GameError('Invalid draw source.');
   }
   player.hand.push(card);
+  room.drawSeq = (room.drawSeq || 0) + 1;
+  room.lastDraw = { by: player.id, source, card: source === 'previous' ? card : null, seq: room.drawSeq };
   room.discard.push(...room.pending);
   room.available = [...room.pending];
   room.pending = [];

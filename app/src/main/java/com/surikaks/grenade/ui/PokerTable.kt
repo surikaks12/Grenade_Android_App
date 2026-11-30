@@ -5,6 +5,8 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,10 +21,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -34,21 +36,24 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,8 +65,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
+import com.surikaks.grenade.R
 import com.surikaks.grenade.domain.Card
 import com.surikaks.grenade.domain.Game
+import com.surikaks.grenade.domain.Player
 import com.surikaks.grenade.feature.ActionType
 import com.surikaks.grenade.feature.GameIntent
 import com.surikaks.grenade.feature.UiState
@@ -71,10 +78,16 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-// Table look.
+// Table look: a padded black rail, a wooden race track, then green felt with a betting line.
+private val RailColor = Color(0xFF1C1410)
+private val RailSheen = Color(0xFF3A2D24)
+private val WoodColor = Color(0xFF6B4423)
+private val FeltLight = Color(0xFF2A8A4F)
 private val FeltColor = Color(0xFF1B6B3A)
-private val WoodColor = Color(0xFF5D3A1A)
+private val FeltDark = Color(0xFF0F4526)
+private val BettingLine = Color(0xFFE8D9A0)
 private val Gold = Color(0xFFFFC107)
+private val LogoBackdrop = Color(0xFF0B2A1E)
 private val BubbleColor = Color(0xFFFFF8E1)
 private val BubbleInk = Color(0xFF3E2723)
 private val AvatarColors = listOf(
@@ -82,13 +95,11 @@ private val AvatarColors = listOf(
     Color(0xFFFFA726), Color(0xFF42A5F5), Color(0xFF8D6E63), Color(0xFF66BB6A),
 )
 
-/** A true ellipse that fills its bounds (a rounded rectangle would give a pill shape on a wide box). */
-private val EllipseShape = GenericShape { size, _ -> addOval(Rect(0f, 0f, size.width, size.height)) }
-
 // Table geometry.
-private val TableHeight = 340.dp
+private val TableHeight = 400.dp
 private val FeltTop = 36.dp
-private val FeltHeight = 300.dp
+private val FeltHeight = 360.dp
+private val CenterContentOffset = 20.dp
 
 // Cards.
 private val CardFace = Color(0xFFFAFAFA)
@@ -107,15 +118,24 @@ private val HandBaseY = 40.dp
 private val SelectedLift = 30.dp
 private const val FLIGHT_MILLIS = 550
 
-/** A card travelling across the table: from the deck (card is null, shown face down) or from the previous play. */
-private data class Flight(val id: Long, val from: Offset, val to: Offset, val card: Card?)
+/** A card travelling across the table. A null [card] is shown face down. [endScale] is its size on arrival. */
+private data class Flight(val id: Long, val from: Offset, val to: Offset, val card: Card?, val endScale: Float)
+
+/** Where one player sits: [theta] is degrees clockwise from the top, where the dealer is. */
+private data class SeatSpec(val player: Player, val theta: Double, val isMe: Boolean)
 
 /**
- * The table: a green felt oval, the dealer at the top, the other players seated around it clockwise starting
- * next to the dealer, and [center] drawn on the felt. Each seat shows a small fan with that player's card count.
+ * The table: a casino-style oval with a rail, race track and felt, the game logo in the middle, the dealer at the
+ * top, and every player (you at the bottom) seated clockwise around it. Each seat shows a small fan with that
+ * player's card count. [onSeatPositioned] reports where each seat is on screen, for animations.
  */
 @Composable
-fun PokerTable(game: Game, modifier: Modifier = Modifier, center: @Composable BoxScope.() -> Unit) {
+fun PokerTable(
+    game: Game,
+    modifier: Modifier = Modifier,
+    onSeatPositioned: (String, Offset) -> Unit = { _, _ -> },
+    center: @Composable BoxScope.() -> Unit,
+) {
     BoxWithConstraints(modifier.fillMaxWidth().height(TableHeight)) {
         val compact = game.players.size > 5
         val seatWidth = if (compact) 76.dp else 90.dp
@@ -125,15 +145,29 @@ fun PokerTable(game: Game, modifier: Modifier = Modifier, center: @Composable Bo
         val rx = maxWidth / 2 - seatWidth / 2 - 2.dp
         val ry = FeltHeight / 2 - seatHeight / 2 - 8.dp
 
-        Surface(
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = FeltTop).fillMaxWidth().height(FeltHeight),
-            shape = EllipseShape,
-            color = FeltColor,
-            border = BorderStroke(6.dp, WoodColor),
-            shadowElevation = 6.dp,
-        ) {}
+        Canvas(Modifier.align(Alignment.TopCenter).padding(top = FeltTop).fillMaxWidth().height(FeltHeight)) {
+            val rail = 16.dp.toPx()
+            val track = 30.dp.toPx()
+            val line = 58.dp.toPx()
+            fun inset(amount: Float) = Offset(amount, amount)
+            fun insetSize(amount: Float) = Size(size.width - 2 * amount, size.height - 2 * amount)
+            drawOval(RailColor, Offset.Zero, size)
+            drawOval(RailSheen, inset(4.dp.toPx()), insetSize(4.dp.toPx()), style = Stroke(2.dp.toPx()))
+            drawOval(WoodColor, inset(rail), insetSize(rail))
+            drawOval(
+                brush = Brush.radialGradient(listOf(FeltLight, FeltColor, FeltDark), center = center, radius = size.width / 1.6f),
+                topLeft = inset(track),
+                size = insetSize(track),
+            )
+            drawOval(BettingLine.copy(alpha = 0.55f), inset(line), insetSize(line), style = Stroke(1.5.dp.toPx()))
+        }
+
+        // The game logo and name in the middle of the table, as on a casino table.
+        TableLogo(Modifier.align(Alignment.TopCenter).padding(top = FeltTop + 36.dp))
+
         Box(
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = FeltTop).fillMaxWidth().height(FeltHeight),
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = FeltTop).fillMaxWidth().height(FeltHeight)
+                .offset(y = CenterContentOffset),
             contentAlignment = Alignment.Center,
             content = center,
         )
@@ -168,43 +202,86 @@ fun PokerTable(game: Game, modifier: Modifier = Modifier, center: @Composable Bo
             }
         }
 
-        // Players, clockwise from the dealer: the player after you sits first, then on around the table.
+        // You sit at the bottom. The players after you in turn order go up the left side, and the rest continue
+        // over the top (starting next to the dealer) and down the right side, so the order is clockwise for everyone.
         val meIndex = game.players.indexOfFirst { it.id == game.myId }
-        val ordered = if (meIndex >= 0) game.players.drop(meIndex + 1) + game.players.take(meIndex) else game.players
-        val total = ordered.size
-        ordered.forEachIndexed { index, player ->
-            // Angle measured clockwise from the top (the dealer), spread over 40 to 320 degrees.
-            val theta = Math.toRadians(40.0 + (index + 0.5) * 280.0 / total)
+        val after = if (meIndex >= 0) game.players.drop(meIndex + 1) + game.players.take(meIndex) else game.players
+        val leftCount = if (meIndex >= 0) (after.size + 1) / 2 else 0
+        val left = after.take(leftCount)
+        val right = after.drop(leftCount)
+        val seats = buildList {
+            left.forEachIndexed { j, p -> add(SeatSpec(p, 180.0 + (j + 1) * 140.0 / (left.size + 1), false)) }
+            right.forEachIndexed { i, p -> add(SeatSpec(p, 180.0 - (right.size - i) * 140.0 / (right.size + 1), false)) }
+            if (meIndex >= 0) add(SeatSpec(game.players[meIndex], 180.0, true))
+        }
+        seats.forEach { spec ->
+            val theta = Math.toRadians(spec.theta)
             val x = cx + rx * sin(theta).toFloat() - seatWidth / 2
             val y = cy - ry * cos(theta).toFloat() - seatHeight / 2
+            val player = spec.player
             val tags = if (player.id == game.hostId) " \u2605" else ""
             Seat(
-                name = player.name + tags,
+                name = if (spec.isMe) "You$tags" else player.name + tags,
+                colorKey = player.name,
                 info = "${player.score} pts",
-                cardCount = player.count.toString().toIntOrNull() ?: 0,
+                cardCount = if (spec.isMe) game.hand.size else player.count.toString().toIntOrNull() ?: 0,
                 isOut = player.isOut,
                 isTurn = player.id == game.turnId && game.phase == Game.PHASE_PLAY,
+                isMe = spec.isMe,
                 compact = compact,
                 width = seatWidth,
-                modifier = Modifier.offset(x = x, y = y),
+                modifier = Modifier.offset(x = x, y = y).onGloballyPositioned { onSeatPositioned(player.id, it.positionInWindow()) },
             )
         }
+    }
+}
+
+/** The game logo (the launcher icon artwork) on a dark medallion, with the name under it. */
+@Composable
+private fun TableLogo(modifier: Modifier = Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            modifier = Modifier.size(68.dp).clip(CircleShape).background(LogoBackdrop)
+                .border(2.dp, Gold.copy(alpha = 0.8f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painter = painterResource(R.drawable.ic_launcher_foreground),
+                contentDescription = "Grenade logo",
+                modifier = Modifier.requiredSize(104.dp),
+            )
+        }
+        Text(
+            text = "GRENADE",
+            color = Gold.copy(alpha = 0.9f),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Black,
+            letterSpacing = 3.sp,
+            modifier = Modifier.padding(top = 3.dp),
+        )
     }
 }
 
 @Composable
 private fun Seat(
     name: String,
+    colorKey: String,
     info: String,
     cardCount: Int,
     isOut: Boolean,
     isTurn: Boolean,
+    isMe: Boolean,
     compact: Boolean,
     width: Dp,
     modifier: Modifier,
 ) {
     val avatar = if (compact) 32.dp else 40.dp
     val column = if (compact) 44.dp else 52.dp
+    val ring = when {
+        isTurn -> Gold
+        isMe -> Color.White
+        else -> Color.White.copy(alpha = 0.6f)
+    }
     Row(
         modifier = modifier.width(width).alpha(if (isOut) 0.45f else 1f),
         verticalAlignment = Alignment.Top,
@@ -212,11 +289,11 @@ private fun Seat(
         Column(Modifier.width(column), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
                 modifier = Modifier.size(avatar)
-                    .background(AvatarColors[abs(name.hashCode()) % AvatarColors.size], CircleShape)
-                    .border(if (isTurn) 3.dp else 1.dp, if (isTurn) Gold else Color.White.copy(alpha = 0.6f), CircleShape),
+                    .background(AvatarColors[abs(colorKey.hashCode()) % AvatarColors.size], CircleShape)
+                    .border(if (isTurn || isMe) 3.dp else 1.dp, ring, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(name.firstOrNull()?.uppercase() ?: "?", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(colorKey.firstOrNull()?.uppercase() ?: "?", color = Color.White, fontWeight = FontWeight.Bold)
             }
             Text(name, color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!compact) {
@@ -264,7 +341,8 @@ private fun MiniFan(count: Int, cardWidth: Dp, width: Dp, height: Dp, modifier: 
 
 /**
  * The play screen: the table with deck and previous play in the middle, your hand as a fan below it,
- * and the play, declare and end-turn buttons. Drawing a card animates it flying into your hand.
+ * and the play, declare and end-turn buttons. Every draw is animated: yours flies into your hand when you tap,
+ * and other players' draws fly from the deck or the previous play to their seat.
  */
 @Composable
 fun PokerPlayArea(state: UiState, game: Game, canAct: Boolean, onIntent: (GameIntent) -> Unit) {
@@ -277,18 +355,42 @@ fun PokerPlayArea(state: UiState, game: Game, canAct: Boolean, onIntent: (GameIn
     var deckPos by remember { mutableStateOf(Offset.Zero) }
     var handPos by remember { mutableStateOf(Offset.Zero) }
     var handSize by remember { mutableStateOf(IntSize.Zero) }
-    val availablePos = remember { mutableStateMapOf<String, Offset>() }
+    val availablePos = remember { HashMap<String, Offset>() }
+    val seatPos = remember { HashMap<String, Offset>() }
     val flights = remember { mutableStateListOf<Flight>() }
     var nextFlightId by remember { mutableStateOf(0L) }
+    var seenDrawSeq by remember { mutableStateOf(game.lastDraw?.seq ?: 0L) }
 
-    fun startFlight(from: Offset, card: Card?) {
-        val cardWidth = with(density) { TableCardWidth.toPx() }
-        val cardHeight = with(density) { TableCardHeight.toPx() }
+    fun startFlight(from: Offset, to: Offset, card: Card?, endScale: Float) {
+        flights.add(Flight(nextFlightId++, from, to, card, endScale))
+    }
+
+    fun cardSizePx(): Offset = with(density) { Offset(TableCardWidth.toPx(), TableCardHeight.toPx()) }
+
+    fun flyToMyHand(from: Offset, card: Card?) {
+        val size = cardSizePx()
         val to = Offset(
-            handPos.x + handSize.width / 2f - cardWidth / 2f,
-            handPos.y + handSize.height * 0.6f - cardHeight / 2f,
+            handPos.x + handSize.width / 2f - size.x / 2f,
+            handPos.y + handSize.height * 0.6f - size.y / 2f,
         )
-        flights.add(Flight(nextFlightId++, from, to, card))
+        startFlight(from, to, card, 1.45f)
+    }
+
+    // Show other players' draws: the card leaves the deck (face down) or the previous play (face up) for their seat.
+    LaunchedEffect(game.lastDraw?.seq) {
+        val draw = game.lastDraw ?: return@LaunchedEffect
+        if (draw.seq <= seenDrawSeq) return@LaunchedEffect
+        seenDrawSeq = draw.seq
+        if (draw.byId == game.myId) return@LaunchedEffect
+        val seat = seatPos[draw.byId] ?: return@LaunchedEffect
+        val card = if (draw.source == "previous") draw.card else null
+        val from = card?.let { availablePos[it.id] } ?: deckPos
+        val size = cardSizePx()
+        val to = Offset(
+            seat.x + with(density) { 26.dp.toPx() } - size.x / 2f,
+            seat.y + with(density) { 20.dp.toPx() } - size.y / 2f,
+        )
+        startFlight(from, to, card, 0.55f)
     }
 
     val whoseTurn = if (game.isMyTurn) "Your turn" else "${game.players.find { it.id == game.turnId }?.name ?: "Player"}'s turn"
@@ -303,7 +405,7 @@ fun PokerPlayArea(state: UiState, game: Game, canAct: Boolean, onIntent: (GameIn
     Box(Modifier.fillMaxWidth().onGloballyPositioned { rootOrigin = it.positionInWindow() }) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("$whoseTurn \u00b7 $step", style = MaterialTheme.typography.titleMedium)
-            PokerTable(game) {
+            PokerTable(game, onSeatPositioned = { id, pos -> seatPos[id] = pos }) {
                 TableCenter(
                     game = game,
                     canDraw = canDraw,
@@ -312,11 +414,11 @@ fun PokerPlayArea(state: UiState, game: Game, canAct: Boolean, onIntent: (GameIn
                     onAvailablePositioned = { id, pos -> availablePos[id] = pos },
                     onDeckClick = {
                         onIntent(GameIntent.SendAction(ActionType.DRAW))
-                        startFlight(deckPos, null)
+                        flyToMyHand(deckPos, null)
                     },
                     onPickAvailable = { card ->
                         onIntent(GameIntent.SendAction(ActionType.DRAW, card.id))
-                        availablePos[card.id]?.let { startFlight(it, card) }
+                        availablePos[card.id]?.let { flyToMyHand(it, card) }
                     },
                 )
             }
@@ -351,7 +453,7 @@ fun PokerPlayArea(state: UiState, game: Game, canAct: Boolean, onIntent: (GameIn
     }
 }
 
-/** Deck on the left, previous play (open cards you may draw) on the right, your current play underneath. */
+/** Deck on the left, previous play (open cards you may draw) on the right, the current play underneath. */
 @Composable
 private fun TableCenter(
     game: Game,
@@ -388,8 +490,8 @@ private fun TableCenter(
                         cards = game.available,
                         cardWidth = TableCardWidth,
                         cardHeight = TableCardHeight,
-                        maxTotalWidth = 120.dp,
-                        maxStep = 26.dp,
+                        maxTotalWidth = 104.dp,
+                        maxStep = 24.dp,
                         highlight = canDraw,
                         hiddenIds = hiddenIds,
                         onPositioned = onAvailablePositioned,
@@ -404,7 +506,7 @@ private fun TableCenter(
                 cards = game.pending,
                 cardWidth = 32.dp,
                 cardHeight = 46.dp,
-                maxTotalWidth = 120.dp,
+                maxTotalWidth = 104.dp,
                 maxStep = 16.dp,
                 highlight = false,
                 hiddenIds = emptySet(),
@@ -510,7 +612,7 @@ private fun FanCard(
     }
 }
 
-/** The card in flight from the deck or the previous play into your hand. */
+/** A card in flight: from the deck or the previous play into your hand, or to another player's seat. */
 @Composable
 private fun FlyingCard(flight: Flight, rootOrigin: Offset, onDone: () -> Unit) {
     val progress = remember { Animatable(0f) }
@@ -530,7 +632,7 @@ private fun FlyingCard(flight: Flight, rootOrigin: Offset, onDone: () -> Unit) {
             }
             .zIndex(1000f)
             .graphicsLayer {
-                val scale = 1f + 0.45f * progress.value
+                val scale = 1f + (flight.endScale - 1f) * progress.value
                 scaleX = scale
                 scaleY = scale
                 rotationZ = -8f * progress.value
