@@ -95,7 +95,7 @@ fun RulesOverlay(settings: Settings?, onClose: () -> Unit) {
                             Text("Declaring: $timing. On a successful declaration, opponents $others.", style = MaterialTheme.typography.bodyMedium)
                         }
                     }
-                    Text("Rooms are deleted after 24 hours without activity.", style = MaterialTheme.typography.bodySmall)
+                    Text("Rooms are deleted after 2 hours without activity.", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }

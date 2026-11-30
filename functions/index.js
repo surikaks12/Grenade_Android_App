@@ -8,7 +8,9 @@ const store = require('./store');
 admin.initializeApp();
 const db = admin.database();
 
-const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
+// A room with no activity for this long is deleted. The cleanup runs every 30 minutes,
+// so a room is actually removed between 2 and 2.5 hours after its last move.
+const ROOM_TTL_MS = 2 * 60 * 60 * 1000;
 
 /**
  * Single callable endpoint for every game action. The caller must be signed in (anonymously
@@ -30,7 +32,7 @@ exports.action = onCall({ maxInstances: 20 }, async (request) => {
   }
 });
 
-/** Remove rooms nobody has touched for 24 hours. */
-exports.cleanup = onSchedule('every 24 hours', async () => {
+/** Remove rooms (and their private views) that nobody has touched for 2 hours. */
+exports.cleanup = onSchedule('every 30 minutes', async () => {
   await store.deleteStaleRooms(db, Date.now() - ROOM_TTL_MS);
 });

@@ -101,6 +101,6 @@ Then run `./gradlew bundleRelease`. Release builds enable R8 shrinking.
 
 - All players show as online; there is no presence tracking, and a game waits for a player who left.
 - Two moves landing at the same instant could briefly show a stale table until the next move.
-- Rooms are deleted after 24 hours without activity (scheduled function).
+- Rooms are deleted after 2 hours without activity. A scheduled function checks every 30 minutes, so a room is removed between 2 and 2.5 hours after its last move, along with the players' private views.
 - No push notifications or background play; foreground only.
 - Invites share the room code as text; there are no deep links.
