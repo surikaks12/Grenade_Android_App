@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
@@ -95,11 +96,14 @@ private val AvatarColors = listOf(
     Color(0xFFFFA726), Color(0xFF42A5F5), Color(0xFF8D6E63), Color(0xFF66BB6A),
 )
 
-// Table geometry. The felt is much wider than tall so it reads as an oval, not a circle.
-private val TableHeight = 316.dp
+// Table geometry. The table is at most TableHeight tall and shrinks (down to MinTableHeight) on short screens.
+// The felt is much wider than tall so it reads as an oval, not a circle.
+internal val TableHeight = 316.dp
+internal val MinTableHeight = 250.dp
 private val FeltTop = 36.dp
-private val FeltHeight = 250.dp
+private val FeltBottomMargin = 30.dp
 private val CenterContentOffset = 20.dp
+private val LogoMinFeltHeight = 230.dp
 
 // Cards.
 private val CardFace = Color(0xFFFAFAFA)
@@ -113,7 +117,7 @@ private val TableCardHeight = 52.dp
 private val HandCardWidth = 66.dp
 private val HandCardHeight = 96.dp
 private val HandSpacing = 46.dp
-private val HandAreaHeight = 170.dp
+private val HandAreaHeight = 150.dp
 private val HandBaseY = 40.dp
 private val SelectedLift = 30.dp
 private const val FLIGHT_MILLIS = 550
@@ -133,20 +137,22 @@ private data class SeatSpec(val player: Player, val theta: Double, val isMe: Boo
 fun PokerTable(
     game: Game,
     modifier: Modifier = Modifier,
+    tableHeight: Dp = TableHeight,
     onSeatPositioned: (String, Offset) -> Unit = { _, _ -> },
     center: @Composable BoxScope.() -> Unit,
 ) {
-    BoxWithConstraints(modifier.fillMaxWidth().height(TableHeight)) {
+    BoxWithConstraints(modifier.fillMaxWidth().height(tableHeight)) {
+        val feltHeight = tableHeight - FeltTop - FeltBottomMargin
         val compact = game.players.size > 5
         val seatWidth = if (compact) 76.dp else 90.dp
         val seatHeight = if (compact) 52.dp else 70.dp
         val cx = maxWidth / 2
-        val cy = FeltTop + FeltHeight / 2
+        val cy = FeltTop + feltHeight / 2
         val rx = maxWidth / 2 - seatWidth / 2 - 2.dp
         // Seats straddle the rail, so the ring of seats is a little taller than the felt.
-        val ry = FeltHeight / 2 - seatHeight / 2 + 20.dp
+        val ry = feltHeight / 2 - seatHeight / 2 + 20.dp
 
-        Canvas(Modifier.align(Alignment.TopCenter).padding(top = FeltTop).fillMaxWidth().height(FeltHeight)) {
+        Canvas(Modifier.align(Alignment.TopCenter).padding(top = FeltTop).fillMaxWidth().height(feltHeight)) {
             val rail = 16.dp.toPx()
             val track = 30.dp.toPx()
             val line = 58.dp.toPx()
@@ -167,11 +173,13 @@ fun PokerTable(
             drawOval(BettingLine.copy(alpha = 0.55f), inset(line), insetSize(line), style = Stroke(1.5.dp.toPx()))
         }
 
-        // The game logo and name in the middle of the table, as on a casino table.
-        TableLogo(Modifier.align(Alignment.TopCenter).padding(top = FeltTop + 34.dp))
+        // The game logo and name in the middle of the table, as on a casino table. Skipped on very short screens.
+        if (feltHeight >= LogoMinFeltHeight) {
+            TableLogo(Modifier.align(Alignment.TopCenter).padding(top = FeltTop + 34.dp))
+        }
 
         Box(
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = FeltTop).fillMaxWidth().height(FeltHeight)
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = FeltTop).fillMaxWidth().height(feltHeight)
                 .offset(y = CenterContentOffset),
             contentAlignment = Alignment.Center,
             content = center,
@@ -345,12 +353,19 @@ private fun MiniFan(count: Int, cardWidth: Dp, width: Dp, height: Dp, modifier: 
 }
 
 /**
- * The play screen: the table with deck and previous play in the middle, your hand as a fan below it,
- * and the play, declare and end-turn buttons. Every draw is animated: yours flies into your hand when you tap,
- * and other players' draws fly from the deck or the previous play to their seat.
+ * The play area: the table with deck and previous play in the middle and your hand as a fan below it.
+ * It fills the space it is given (the table shrinks on short screens) so nothing scrolls. The buttons are in
+ * [PlayActionBar]. Every draw is animated: yours flies into your hand when you tap, and other players' draws
+ * fly from the deck or the previous play to their seat.
  */
 @Composable
-fun PokerPlayArea(state: UiState, game: Game, canAct: Boolean, onIntent: (GameIntent) -> Unit) {
+fun PokerPlayArea(
+    state: UiState,
+    game: Game,
+    canAct: Boolean,
+    onIntent: (GameIntent) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val myTurn = canAct && game.isMyTurn
     val canDraw = myTurn && game.stage == Game.STAGE_DRAW
     val canSelect = myTurn && game.stage == Game.STAGE_DISCARD
@@ -398,19 +413,13 @@ fun PokerPlayArea(state: UiState, game: Game, canAct: Boolean, onIntent: (GameIn
         startFlight(from, to, card, 0.8f)
     }
 
-    val whoseTurn = if (game.isMyTurn) "Your turn" else "${game.players.find { it.id == game.turnId }?.name ?: "Player"}'s turn"
-    val step = when (game.stage) {
-        Game.STAGE_DISCARD -> "play cards"
-        Game.STAGE_DRAW -> "draw one card"
-        else -> "declare or end turn"
-    }
     val sortedHand = game.hand.sortedWith(compareBy<Card> { it.rank }.thenBy { it.suit })
     val flyingIds = flights.mapNotNull { it.card?.id }.toSet()
 
-    Box(Modifier.fillMaxWidth().onGloballyPositioned { rootOrigin = it.positionInWindow() }) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("$whoseTurn \u00b7 $step", style = MaterialTheme.typography.titleMedium)
-            PokerTable(game, onSeatPositioned = { id, pos -> seatPos[id] = pos }) {
+    BoxWithConstraints(modifier.fillMaxWidth().onGloballyPositioned { rootOrigin = it.positionInWindow() }) {
+        val tableHeight = (maxHeight - HandAreaHeight - 8.dp).coerceIn(MinTableHeight, TableHeight)
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+            PokerTable(game, tableHeight = tableHeight, onSeatPositioned = { id, pos -> seatPos[id] = pos }) {
                 TableCenter(
                     game = game,
                     canDraw = canDraw,
@@ -427,7 +436,6 @@ fun PokerPlayArea(state: UiState, game: Game, canAct: Boolean, onIntent: (GameIn
                     },
                 )
             }
-            Text("Your hand \u00b7 ${game.handTotal} points", style = MaterialTheme.typography.titleMedium)
             HandFan(
                 cards = sortedHand,
                 selectedIds = state.selectedCardIds,
@@ -438,22 +446,55 @@ fun PokerPlayArea(state: UiState, game: Game, canAct: Boolean, onIntent: (GameIn
                     handSize = it.size
                 },
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    { onIntent(GameIntent.SendAction(ActionType.PLAY)) },
-                    enabled = canSelect && state.selectedCardIds.isNotEmpty(),
-                ) { Text("Play selected (${state.selectedCardIds.size})") }
-                OutlinedButton({ onIntent(GameIntent.RequestDeclare) }, enabled = canAct && game.canDeclare) {
-                    Text("Declare ${game.handTotal}")
-                }
-            }
-            Text("Declarations unlock on your third turn of each round; the referee checks this.", style = MaterialTheme.typography.bodySmall)
-            if (game.stage == Game.STAGE_DECLARE) {
-                Button({ onIntent(GameIntent.SendAction(ActionType.END)) }, enabled = myTurn) { Text("End turn") }
-            }
         }
         flights.forEach { flight ->
             key(flight.id) { FlyingCard(flight, rootOrigin) { flights.remove(flight) } }
+        }
+    }
+}
+
+/** The play buttons, pinned to the bottom of the screen: whose turn it is, then Play (or End turn) and Declare. */
+@Composable
+fun PlayActionBar(state: UiState, game: Game, canAct: Boolean, onIntent: (GameIntent) -> Unit) {
+    val myTurn = canAct && game.isMyTurn
+    val canSelect = myTurn && game.stage == Game.STAGE_DISCARD
+    val whoseTurn = if (game.isMyTurn) "Your turn" else "${game.players.find { it.id == game.turnId }?.name ?: "Player"}'s turn"
+    val step = when (game.stage) {
+        Game.STAGE_DISCARD -> "play cards"
+        Game.STAGE_DRAW -> "draw one card"
+        else -> "declare or end turn"
+    }
+    Surface(tonalElevation = 3.dp, shadowElevation = 8.dp) {
+        Column(
+            modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = "$whoseTurn \u00b7 $step \u00b7 Hand ${game.handTotal}",
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (game.stage == Game.STAGE_DECLARE) {
+                    Button(
+                        { onIntent(GameIntent.SendAction(ActionType.END)) },
+                        enabled = myTurn,
+                        modifier = Modifier.weight(1f),
+                    ) { Text("End turn") }
+                } else {
+                    Button(
+                        { onIntent(GameIntent.SendAction(ActionType.PLAY)) },
+                        enabled = canSelect && state.selectedCardIds.isNotEmpty(),
+                        modifier = Modifier.weight(1f),
+                    ) { Text("Play (${state.selectedCardIds.size})") }
+                }
+                OutlinedButton(
+                    { onIntent(GameIntent.RequestDeclare) },
+                    enabled = canAct && game.canDeclare,
+                    modifier = Modifier.weight(1f),
+                ) { Text("Declare ${game.handTotal}") }
+            }
         }
     }
 }

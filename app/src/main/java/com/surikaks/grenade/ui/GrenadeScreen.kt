@@ -5,11 +5,14 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,7 +22,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -51,7 +53,6 @@ import androidx.compose.ui.unit.sp
 import com.surikaks.grenade.R
 import com.surikaks.grenade.domain.Card
 import com.surikaks.grenade.domain.Game
-import com.surikaks.grenade.domain.Settings
 import com.surikaks.grenade.feature.ActionType
 import com.surikaks.grenade.feature.GameIntent
 import com.surikaks.grenade.feature.UiState
@@ -74,12 +75,14 @@ private val CardEdgeColor = Color(0xFF9E9E9E)
 
 /**
  * Root screen. Without a room it shows the start page, or the join page after tapping Join or resume;
- * once a room snapshot arrives it shows the table. Back returns toward the start page from every page.
+ * once a room snapshot arrives it shows the table, which fits the screen without scrolling, with the actions
+ * pinned to the bottom. The ? button opens the rules overlay on every page.
  */
 @Composable
 fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
     var showLeaveDialog by remember { mutableStateOf(false) }
     var showJoinPage by rememberSaveable { mutableStateOf(false) }
+    var showRules by rememberSaveable { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val game = state.game
 
@@ -88,6 +91,7 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
         if (game != null) showJoinPage = false
     }
     // The phone's back gesture: join page -> start page, table -> confirm, then start page.
+    // (While the rules overlay is open, back closes the overlay first.)
     BackHandler(enabled = showJoinPage && game == null) { showJoinPage = false }
     BackHandler(enabled = game != null) { showLeaveDialog = true }
 
@@ -112,27 +116,35 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
                 )
             }
         },
+        bottomBar = { if (game != null) GameBottomBar(state, game, onIntent) },
     ) { padding ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
+        Box(Modifier.fillMaxSize().padding(padding)) {
             if (game == null) {
-                if (showJoinPage) {
-                    JoinPage(state, onIntent, onBack = { showJoinPage = false })
-                } else {
-                    StartPage(state, onIntent, onJoin = { showJoinPage = true })
+                Column(
+                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    if (showJoinPage) {
+                        JoinPage(state, onIntent, onBack = { showJoinPage = false })
+                    } else {
+                        StartPage(state, onIntent, onJoin = { showJoinPage = true })
+                    }
+                    LoadingBar(state)
                 }
-                LoadingBar(state)
+                HelpButton({ showRules = true }, Modifier.align(Alignment.TopEnd).padding(12.dp))
             } else {
-                Text("GRENADE", style = MaterialTheme.typography.headlineLarge)
-                ConnectionStatus(state)
-                LoadingBar(state)
-                TableContent(state, game, onIntent, onBack = { showLeaveDialog = true })
+                TableScreen(
+                    state = state,
+                    game = game,
+                    onIntent = onIntent,
+                    onBack = { showLeaveDialog = true },
+                    onHelp = { showRules = true },
+                )
             }
         }
     }
 
+    if (showRules) RulesOverlay(settings = game?.settings, onClose = { showRules = false })
     if (state.showDeclareDialog) {
         AlertDialog(
             onDismissRequest = { onIntent(GameIntent.CancelDeclare) },
@@ -158,11 +170,11 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
 private fun ConnectionStatus(state: UiState) {
     val label = when {
         state.isConnected -> "Connected"
-        state.isConnecting -> "Connecting…"
+        state.isConnecting -> "Connecting\u2026"
         else -> "Offline"
     }
     val color = if (state.isConnected) ConnectedColor else MaterialTheme.colorScheme.onSurfaceVariant
-    Text(label, color = color)
+    Text(label, color = color, style = MaterialTheme.typography.bodySmall)
 }
 
 /** Thin loading bar shown while connecting or waiting on the server. */
@@ -212,14 +224,13 @@ private fun StartPage(state: UiState, onIntent: (GameIntent) -> Unit, onJoin: ()
             modifier = Modifier.weight(1f),
         ) { Text("Join or resume", textAlign = TextAlign.Center) }
     }
-    HowToPlaySection()
 }
 
 /** Second page: asks for the room code, then joins or resumes that room. */
 @Composable
 private fun JoinPage(state: UiState, onIntent: (GameIntent) -> Unit, onBack: () -> Unit) {
     val enabled = state.isReady && !state.isBusy && !state.isConnecting
-    TextButton(onBack, enabled = !state.isBusy) { Text("← Back") }
+    TextButton(onBack, enabled = !state.isBusy) { Text("\u2190 Back") }
     Text("Join or resume a room", style = MaterialTheme.typography.headlineSmall)
     Text("Enter the six-character room code. Rejoining with the same code on this device resumes your seat.")
     OutlinedTextField(
@@ -231,36 +242,88 @@ private fun JoinPage(state: UiState, onIntent: (GameIntent) -> Unit, onBack: () 
     }
 }
 
-/** The room: a poker table in the lobby and during play; a results list when a round or game ends. */
+/**
+ * The room. In the lobby and during play the table and your hand fill the screen with no scrolling;
+ * the actions live in the bottom bar. Round and game results are a scrolling list.
+ */
 @Composable
-private fun TableContent(state: UiState, game: Game, onIntent: (GameIntent) -> Unit, onBack: () -> Unit) {
+private fun TableScreen(
+    state: UiState,
+    game: Game,
+    onIntent: (GameIntent) -> Unit,
+    onBack: () -> Unit,
+    onHelp: () -> Unit,
+) {
+    val canAct = state.isConnected && !state.isBusy
+    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onBack) { Text("\u2190", fontSize = 20.sp) }
+            Column(Modifier.weight(1f)) {
+                Text("Room ${game.code} \u00b7 Round ${game.round}", style = MaterialTheme.typography.titleMedium)
+                ConnectionStatus(state)
+            }
+            OutlinedButton({ onIntent(GameIntent.ShareInvite) }) { Text("Invite") }
+            HelpButton(onHelp, Modifier.padding(start = 8.dp))
+        }
+        LoadingBar(state)
+        when (game.phase) {
+            Game.PHASE_LOBBY -> BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                PokerTable(game, tableHeight = (maxHeight - 8.dp).coerceIn(MinTableHeight, TableHeight)) {
+                    Text("Waiting for players", color = Color.White.copy(alpha = 0.85f))
+                }
+            }
+            Game.PHASE_PLAY -> PokerPlayArea(state, game, canAct, onIntent, Modifier.weight(1f))
+            else -> Column(
+                modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                PlayerList(game)
+                ResultsContent(game)
+            }
+        }
+    }
+}
+
+/** The actions for the current phase, pinned to the bottom of the screen. */
+@Composable
+private fun GameBottomBar(state: UiState, game: Game, onIntent: (GameIntent) -> Unit) {
     val canAct = state.isConnected && !state.isBusy
     val isHost = game.myId == game.hostId
-
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onBack) { Text("← Back to start") }
-        OutlinedButton({ onIntent(GameIntent.ShareInvite) }) { Text("Invite friends") }
-    }
-    Text("Room ${game.code} · Round ${game.round}", style = MaterialTheme.typography.titleLarge)
-
     when (game.phase) {
-        Game.PHASE_LOBBY -> {
-            PokerTable(game) {
-                Text("Waiting for players", color = Color.White.copy(alpha = 0.85f))
-            }
-            Text("Waiting for friends. Only the host can start.")
+        Game.PHASE_PLAY -> PlayActionBar(state, game, canAct, onIntent)
+        Game.PHASE_LOBBY -> BottomBarSurface {
             val canStart = canAct && isHost && game.players.size >= 2
-            Button({ onIntent(GameIntent.SendAction(ActionType.START)) }, enabled = canStart) { Text("Start game") }
+            Text(
+                if (isHost) "Waiting for friends. Start when everyone has joined." else "Waiting for friends. Only the host can start.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Button({ onIntent(GameIntent.SendAction(ActionType.START)) }, enabled = canStart, modifier = Modifier.fillMaxWidth()) {
+                Text("Start game")
+            }
         }
-        Game.PHASE_PLAY -> PokerPlayArea(state, game, canAct, onIntent)
-        Game.PHASE_RESULTS, Game.PHASE_FINISHED -> {
-            PlayerList(game)
-            ResultsContent(game, canAct && isHost, onIntent)
+        Game.PHASE_RESULTS -> BottomBarSurface {
+            if (isHost) {
+                Button(
+                    { onIntent(GameIntent.SendAction(ActionType.NEXT)) },
+                    enabled = canAct,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Next round") }
+            } else {
+                Text("Waiting for the host to start the next round.", style = MaterialTheme.typography.bodyMedium)
+            }
         }
     }
+}
 
-    HorizontalDivider()
-    RulesSummary(game)
+@Composable
+private fun BottomBarSurface(content: @Composable ColumnScope.() -> Unit) {
+    Surface(tonalElevation = 3.dp, shadowElevation = 8.dp) {
+        Column(
+            modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            content = content,
+        )
+    }
 }
 
 /** Everyone's score and card count, used on the results screen. */
@@ -271,56 +334,33 @@ private fun PlayerList(game: Game) {
             Column(Modifier.padding(12.dp)) {
                 val tags = buildString {
                     if (player.id == game.myId) append(" (you)")
-                    if (player.id == game.hostId) append(" · host")
+                    if (player.id == game.hostId) append(" \u00b7 host")
                 }
                 Text(player.name + tags)
                 val status = if (player.isOut) "Eliminated" else "${player.count} cards"
-                Text("${player.score} pts · $status")
+                Text("${player.score} pts \u00b7 $status")
             }
         }
     }
 }
 
-/** Round or game result with every revealed hand and its score change. */
+/** Round or game result with every revealed hand and its score change. The Next round button is in the bottom bar. */
 @Composable
-private fun ResultsContent(game: Game, canAdvance: Boolean, onIntent: (GameIntent) -> Unit) {
+private fun ResultsContent(game: Game) {
     if (game.phase == Game.PHASE_FINISHED) {
         val winner = game.players.find { it.id == game.winnerId }?.name ?: "Nobody"
         Text("$winner wins the game!", style = MaterialTheme.typography.headlineSmall)
     }
     Text(game.message)
     game.result?.let { result ->
-        Text("${result.declarer} declared ${result.total} · ${if (result.wasCaught) "caught" else "successful"}")
+        Text("${result.declarer} declared ${result.total} \u00b7 ${if (result.wasCaught) "caught" else "successful"}")
         result.hands.forEach { hand ->
-            Text("${hand.name} · hand total ${hand.total}", style = MaterialTheme.typography.titleMedium)
+            Text("${hand.name} \u00b7 hand total ${hand.total}", style = MaterialTheme.typography.titleMedium)
             CardRow(hand.hand)
             val score = hand.scoring
-            val halved = if (score.wasHalved) " → halved" else ""
-            val eliminated = if (score.isOut) " · ELIMINATED" else ""
+            val halved = if (score.wasHalved) " \u2192 halved" else ""
+            val eliminated = if (score.isOut) " \u00b7 ELIMINATED" else ""
             Text("${score.before} + ${score.added}$halved = ${score.after}$eliminated")
-        }
-    }
-    if (game.phase == Game.PHASE_RESULTS) {
-        Button({ onIntent(GameIntent.SendAction(ActionType.NEXT)) }, enabled = canAdvance) { Text("Next round") }
-    }
-}
-
-/** Rules, hidden behind a toggle so they do not crowd the table. The state survives rotation. */
-@Composable
-private fun RulesSummary(game: Game) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    TextButton(onClick = { expanded = !expanded }) {
-        Text(if (expanded) "Hide rules ▲" else "Show rules ▼")
-    }
-    if (expanded) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Play a single card, a pair, three or four of a kind, or a same-suit run of 3 or more. Ace is low or high, with no wraparound. Then draw exactly one card from the deck or the previous play, never your own current play.")
-            Text("A tied or lower opponent catches your declaration. If caught, you add your total plus the highest other active total. Positive exact multiples of 50 halve once, then scores over 200 are eliminated.")
-            Text("The winner of a round starts the next one. If a declaration is caught, the opponent with the lowest hand wins; ties go to the first player after the declarer.")
-            val timing = if (game.settings.declareTiming == Settings.DECLARE_AFTER) "after playing and drawing" else "at the start of your turn"
-            val others = if (game.settings.scoreOthers) "score their hand totals" else "score zero"
-            Text("Declaring: $timing. On a successful declaration, opponents $others.")
-            Text("Rooms are deleted after 24 hours without activity.", style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -377,7 +417,7 @@ private fun PlayingCard(card: Card, isSelected: Boolean, enabled: Boolean, onCli
 }
 
 /** Hearts and diamonds are printed in red, spades and clubs in black. */
-private fun Card.isRed(): Boolean = suit == "♥" || suit == "♦"
+private fun Card.isRed(): Boolean = suit == "\u2665" || suit == "\u2666"
 
 /** The rank as printed on a card: A, 2-10, J, Q or K. */
 private fun Card.rankText(): String = when (rank) {
