@@ -155,7 +155,11 @@ fun PokerTable(
             drawOval(RailSheen, inset(4.dp.toPx()), insetSize(4.dp.toPx()), style = Stroke(2.dp.toPx()))
             drawOval(WoodColor, inset(rail), insetSize(rail))
             drawOval(
-                brush = Brush.radialGradient(listOf(FeltLight, FeltColor, FeltDark), center = center, radius = size.width / 1.6f),
+                brush = Brush.radialGradient(
+                    listOf(FeltLight, FeltColor, FeltDark),
+                    center = Offset(size.width / 2f, size.height / 2f),
+                    radius = size.width / 1.6f,
+                ),
                 topLeft = inset(track),
                 size = insetSize(track),
             )
