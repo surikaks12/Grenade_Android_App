@@ -45,9 +45,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.surikaks.grenade.R
@@ -76,13 +78,16 @@ private val CardEdgeColor = Color(0xFF9E9E9E)
 /**
  * Root screen. Without a room it shows the start page, or the join page after tapping Join or resume;
  * once a room snapshot arrives it shows the table, which fits the screen without scrolling, with the actions
- * pinned to the bottom. The ? button opens the rules overlay on every page.
+ * pinned to the bottom. The settings and ? buttons are on every page.
  */
 @Composable
 fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
+    val context = LocalContext.current
     var showLeaveDialog by remember { mutableStateOf(false) }
     var showJoinPage by rememberSaveable { mutableStateOf(false) }
     var showRules by rememberSaveable { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var vibrationOn by remember { mutableStateOf(Haptics.isEnabled(context)) }
     val snackbarHostState = remember { SnackbarHostState() }
     val game = state.game
 
@@ -97,9 +102,11 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
 
     // Errors appear as a red message pinned to the bottom of the screen, so they are visible
     // wherever the player has scrolled, and disappear on their own after a few seconds.
+    // At the table, a rejected move also makes the phone buzz twice (unless vibration is off in settings).
     // Once shown, the message is cleared so the same error can appear again later.
     LaunchedEffect(state.errorMessage) {
         state.errorMessage?.let { message ->
+            if (game != null && vibrationOn) Haptics.doubleBuzz(context)
             snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Short)
             onIntent(GameIntent.DismissError)
@@ -131,7 +138,11 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
                     }
                     LoadingBar(state)
                 }
-                HelpButton({ showRules = true }, Modifier.align(Alignment.TopEnd).padding(12.dp))
+                HelpAndSettings(
+                    onHelp = { showRules = true },
+                    onSettings = { showSettings = true },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
+                )
             } else {
                 TableScreen(
                     state = state,
@@ -139,12 +150,24 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
                     onIntent = onIntent,
                     onBack = { showLeaveDialog = true },
                     onHelp = { showRules = true },
+                    onSettings = { showSettings = true },
                 )
             }
         }
     }
 
     if (showRules) RulesOverlay(settings = game?.settings, onClose = { showRules = false })
+    if (showSettings) {
+        SettingsDialog(
+            vibrationOn = vibrationOn,
+            onVibrationChange = { on ->
+                vibrationOn = on
+                Haptics.setEnabled(context, on)
+                if (on) Haptics.doubleBuzz(context)
+            },
+            onClose = { showSettings = false },
+        )
+    }
     if (state.showDeclareDialog) {
         AlertDialog(
             onDismissRequest = { onIntent(GameIntent.CancelDeclare) },
@@ -253,17 +276,23 @@ private fun TableScreen(
     onIntent: (GameIntent) -> Unit,
     onBack: () -> Unit,
     onHelp: () -> Unit,
+    onSettings: () -> Unit,
 ) {
     val canAct = state.isConnected && !state.isBusy
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onBack) { Text("\u2190", fontSize = 20.sp) }
             Column(Modifier.weight(1f)) {
-                Text("Room ${game.code} \u00b7 Round ${game.round}", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = "Room ${game.code} \u00b7 Round ${game.round}",
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 ConnectionStatus(state)
             }
             OutlinedButton({ onIntent(GameIntent.ShareInvite) }) { Text("Invite") }
-            HelpButton(onHelp, Modifier.padding(start = 8.dp))
+            HelpAndSettings(onHelp, onSettings, Modifier.padding(start = 8.dp))
         }
         LoadingBar(state)
         when (game.phase) {
