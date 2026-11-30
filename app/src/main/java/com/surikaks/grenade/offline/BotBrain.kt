@@ -21,25 +21,18 @@ internal class BotView(
 
 /** Decisions for the computer players, one set per difficulty. */
 internal object BotBrain {
-    /** Opponents tend to dump their high cards, so unknown cards count for less than the average. */
-    private const val OPPONENT_DUMP_FACTOR = 0.6
-
     /** How much a hand's best next play lowers its worth. */
     private const val SYNERGY_WEIGHT = 0.4
+
+    /** The Hard computer declares as soon as its hand total is below this (the turn rules still apply). */
+    private const val HARD_DECLARE_BELOW = 15
 
     fun shouldDeclare(view: BotView): Boolean {
         val mine = handTotal(view.hand)
         return when (view.difficulty) {
             Difficulty.EASY -> mine <= 10
             Difficulty.MEDIUM -> mine <= 7
-            Difficulty.HARD -> {
-                if (mine <= 5) {
-                    true
-                } else {
-                    val lowestOpponent = view.opponents.minOfOrNull { estimate(it, view.unseenAverage) }
-                    lowestOpponent != null && mine <= 12 && mine + 3 < lowestOpponent
-                }
-            }
+            Difficulty.HARD -> mine < HARD_DECLARE_BELOW
         }
     }
 
@@ -69,11 +62,6 @@ internal object BotBrain {
                 if (best != null && handScore(view.hand + best) < deckScore) best else null
             }
         }
-    }
-
-    private fun estimate(opponent: Opponent, unseenAverage: Double): Double {
-        val unknown = (opponent.handCount - opponent.knownCards.size).coerceAtLeast(0)
-        return handTotal(opponent.knownCards) + unknown * unseenAverage * OPPONENT_DUMP_FACTOR
     }
 
     /** Lower is better: the hand's total, reduced a little if it holds a big group to play next turn. */
