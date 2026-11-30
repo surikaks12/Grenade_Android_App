@@ -58,6 +58,7 @@ import com.surikaks.grenade.domain.Game
 import com.surikaks.grenade.feature.ActionType
 import com.surikaks.grenade.feature.GameIntent
 import com.surikaks.grenade.feature.UiState
+import com.surikaks.grenade.offline.Difficulty
 
 private val ConnectedColor = Color(0xFF83D4B0)
 
@@ -76,9 +77,9 @@ private val CardInkRed = Color(0xFFC62828)
 private val CardEdgeColor = Color(0xFF9E9E9E)
 
 /**
- * Root screen. Without a room it shows the start page, or the join page after tapping Join or resume;
- * once a room snapshot arrives it shows the table, which fits the screen without scrolling, with the actions
- * pinned to the bottom. The settings button is on every page. The main page has a How to play button that opens
+ * Root screen. Without a room it shows the start page, or the join page or offline page after tapping those buttons;
+ * once a game snapshot arrives (online or offline) it shows the table, which fits the screen without scrolling, with the
+ * actions pinned to the bottom. The settings button is on every page. The main page has a How to play button that opens
  * the swipeable slides; at the table the ? button opens the written rules.
  */
 @Composable
@@ -86,6 +87,7 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
     val context = LocalContext.current
     var showLeaveDialog by remember { mutableStateOf(false) }
     var showJoinPage by rememberSaveable { mutableStateOf(false) }
+    var showOfflinePage by rememberSaveable { mutableStateOf(false) }
     var showRules by rememberSaveable { mutableStateOf(false) }
     var showSlides by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
@@ -93,13 +95,17 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
     val snackbarHostState = remember { SnackbarHostState() }
     val game = state.game
 
-    // Reset the page choice once a room is entered, so leaving the table returns to the start page.
+    // Reset the page choice once a game is entered, so leaving the table returns to the start page.
     LaunchedEffect(game != null) {
-        if (game != null) showJoinPage = false
+        if (game != null) {
+            showJoinPage = false
+            showOfflinePage = false
+        }
     }
-    // The phone's back gesture: join page -> start page, table -> confirm, then start page.
+    // The phone's back gesture: join or offline page -> start page, table -> confirm, then start page.
     // (While the rules or slides are open, back closes them first.)
     BackHandler(enabled = showJoinPage && game == null) { showJoinPage = false }
+    BackHandler(enabled = showOfflinePage && game == null) { showOfflinePage = false }
     BackHandler(enabled = game != null) { showLeaveDialog = true }
 
     // Errors appear as a red message pinned to the bottom of the screen, so they are visible
@@ -133,10 +139,16 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
                     modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    if (showJoinPage) {
-                        JoinPage(state, onIntent, onBack = { showJoinPage = false })
-                    } else {
-                        StartPage(state, onIntent, onJoin = { showJoinPage = true }, onHowToPlay = { showSlides = true })
+                    when {
+                        showJoinPage -> JoinPage(state, onIntent, onBack = { showJoinPage = false })
+                        showOfflinePage -> OfflinePage(state, onIntent, onBack = { showOfflinePage = false })
+                        else -> StartPage(
+                            state = state,
+                            onIntent = onIntent,
+                            onJoin = { showJoinPage = true },
+                            onOffline = { showOfflinePage = true },
+                            onHowToPlay = { showSlides = true },
+                        )
                     }
                     LoadingBar(state)
                 }
@@ -177,19 +189,37 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
         )
     }
     if (showLeaveDialog) {
+        val offline = state.isOffline
         AlertDialog(
             onDismissRequest = { showLeaveDialog = false },
-            title = { Text("Back to the start page?") },
-            text = { Text("Your seat stays in the room. Use Join or resume with the same room code to come back.") },
-            confirmButton = { TextButton({ showLeaveDialog = false; onIntent(GameIntent.LeaveTable) }) { Text("Back to start") } },
+            title = { Text(if (offline) "Quit this game?" else "Back to the start page?") },
+            text = {
+                Text(
+                    if (offline) {
+                        "The offline game against the computer will end and cannot be resumed."
+                    } else {
+                        "Your seat stays in the room. Use Join or resume with the same room code to come back."
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton({ showLeaveDialog = false; onIntent(GameIntent.LeaveTable) }) {
+                    Text(if (offline) "Quit" else "Back to start")
+                }
+            },
             dismissButton = { TextButton({ showLeaveDialog = false }) { Text("Stay") } },
         )
     }
 }
 
-/** Connection label, shown at the table only. */
+/** Connection label, shown at the table only. Offline games show the difficulty instead. */
 @Composable
 private fun ConnectionStatus(state: UiState) {
+    val difficulty = state.offlineDifficulty
+    if (difficulty != null) {
+        Text("Offline \u00b7 ${difficulty.label}", color = ConnectedColor, style = MaterialTheme.typography.bodySmall)
+        return
+    }
     val label = when {
         state.isConnected -> "Connected"
         state.isConnecting -> "Connecting\u2026"
@@ -202,16 +232,24 @@ private fun ConnectionStatus(state: UiState) {
 /** Thin loading bar shown while connecting or waiting on the server. */
 @Composable
 private fun LoadingBar(state: UiState) {
-    if (state.isBusy || state.isConnecting || !state.isReady) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (!state.isOffline && (state.isBusy || state.isConnecting || !state.isReady)) {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+    }
 }
 
 /**
- * First page: the game logo, the name box, Create new room and Join or resume side by side, and a How to play
- * button that opens the slides. New rooms use the defaults: opponents score their hands on a successful
- * declaration, and declaring is allowed at the start of a turn (not after discarding and drawing).
+ * First page: the game logo, the name box, Create new room and Join or resume side by side, a Play offline button
+ * for a game against the computer, and a How to play button that opens the slides. New rooms use the defaults:
+ * opponents score their hands on a successful declaration, and declaring is allowed at the start of a turn.
  */
 @Composable
-private fun StartPage(state: UiState, onIntent: (GameIntent) -> Unit, onJoin: () -> Unit, onHowToPlay: () -> Unit) {
+private fun StartPage(
+    state: UiState,
+    onIntent: (GameIntent) -> Unit,
+    onJoin: () -> Unit,
+    onOffline: () -> Unit,
+    onHowToPlay: () -> Unit,
+) {
     val enabled = state.isReady && !state.isBusy && !state.isConnecting
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -246,6 +284,9 @@ private fun StartPage(state: UiState, onIntent: (GameIntent) -> Unit, onJoin: ()
             modifier = Modifier.weight(1f),
         ) { Text("Join or resume", textAlign = TextAlign.Center) }
     }
+    Button(onClick = onOffline, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+        Text("Play offline vs computer")
+    }
     OutlinedButton(onClick = onHowToPlay, modifier = Modifier.fillMaxWidth()) { Text("How to play") }
 }
 
@@ -262,6 +303,46 @@ private fun JoinPage(state: UiState, onIntent: (GameIntent) -> Unit, onBack: () 
     )
     Button({ onIntent(GameIntent.EnterRoom(create = false)) }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
         Text("Join or resume")
+    }
+}
+
+/** Offline page: choose how many computer players (1 to 3) and how good they are, then start. */
+@Composable
+private fun OfflinePage(state: UiState, onIntent: (GameIntent) -> Unit, onBack: () -> Unit) {
+    var opponents by rememberSaveable { mutableStateOf(1) }
+    var difficultyName by rememberSaveable { mutableStateOf(Difficulty.MEDIUM.name) }
+    val difficulties = Difficulty.values()
+    val difficulty = Difficulty.valueOf(difficultyName)
+    TextButton(onBack) { Text("\u2190 Back") }
+    Text("Play offline", style = MaterialTheme.typography.headlineSmall)
+    Text("Play against the computer on this phone. No internet or room code needed.")
+    OutlinedTextField(
+        value = state.name, onValueChange = { onIntent(GameIntent.ChangeName(it)) },
+        label = { Text("Your name") }, singleLine = true, enabled = state.isReady, modifier = Modifier.fillMaxWidth(),
+    )
+    Text("Computer opponents", style = MaterialTheme.typography.titleSmall)
+    ChoiceRow(listOf("1", "2", "3"), selected = opponents - 1) { opponents = it + 1 }
+    Text("Difficulty", style = MaterialTheme.typography.titleSmall)
+    ChoiceRow(difficulties.map { it.label }, selected = difficulty.ordinal) { difficultyName = difficulties[it].name }
+    Text(difficulty.description, style = MaterialTheme.typography.bodySmall)
+    Button(
+        onClick = { onIntent(GameIntent.StartOffline(opponents, difficulty)) },
+        enabled = state.isReady,
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text("Start game") }
+}
+
+/** A row of equal-width buttons where the chosen one is filled in. */
+@Composable
+private fun ChoiceRow(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        labels.forEachIndexed { index, label ->
+            if (index == selected) {
+                Button({ onSelect(index) }, Modifier.weight(1f)) { Text(label) }
+            } else {
+                OutlinedButton({ onSelect(index) }, Modifier.weight(1f)) { Text(label) }
+            }
+        }
     }
 }
 
@@ -284,14 +365,18 @@ private fun TableScreen(
             TextButton(onBack) { Text("\u2190", fontSize = 20.sp) }
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = "Room ${game.code} \u00b7 Round ${game.round}",
+                    text = if (state.isOffline) {
+                        "Vs computer \u00b7 Round ${game.round}"
+                    } else {
+                        "Room ${game.code} \u00b7 Round ${game.round}"
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 ConnectionStatus(state)
             }
-            OutlinedButton({ onIntent(GameIntent.ShareInvite) }) { Text("Invite") }
+            if (!state.isOffline) OutlinedButton({ onIntent(GameIntent.ShareInvite) }) { Text("Invite") }
             HelpAndSettings(onHelp, onSettings, Modifier.padding(start = 8.dp))
         }
         LoadingBar(state)
@@ -339,6 +424,11 @@ private fun GameBottomBar(state: UiState, game: Game, onIntent: (GameIntent) -> 
                 ) { Text("Next round") }
             } else {
                 Text("Waiting for the host to start the next round.", style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        Game.PHASE_FINISHED -> if (state.isOffline) {
+            BottomBarSurface {
+                Button({ onIntent(GameIntent.LeaveTable) }, modifier = Modifier.fillMaxWidth()) { Text("Back to start") }
             }
         }
     }
