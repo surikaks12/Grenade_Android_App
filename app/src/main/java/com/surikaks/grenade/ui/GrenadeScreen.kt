@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -75,6 +76,13 @@ private val CardFaceColor = Color(0xFFFAFAFA)
 private val CardInkBlack = Color(0xFF1B1B1F)
 private val CardInkRed = Color(0xFFC62828)
 private val CardEdgeColor = Color(0xFF9E9E9E)
+
+/**
+ * The tallest the table plus your fanned hand ever gets: the table at full size, the hand area (150 dp) and the
+ * small gap between them. On screens taller than this the whole block is centered; on shorter screens it fills the
+ * space and the table shrinks to fit.
+ */
+private val PlayAreaMaxHeight = TableHeight + 158.dp
 
 /**
  * Root screen. Without a room it shows the start page, or the join page or offline page after tapping those buttons;
@@ -382,11 +390,26 @@ private fun TableScreen(
         LoadingBar(state)
         when (game.phase) {
             Game.PHASE_LOBBY -> BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                PokerTable(game, tableHeight = (maxHeight - 8.dp).coerceIn(MinTableHeight, TableHeight)) {
+                PokerTable(
+                    game,
+                    modifier = Modifier.align(Alignment.Center),
+                    tableHeight = (maxHeight - 8.dp).coerceIn(MinTableHeight, TableHeight),
+                ) {
                     Text("Waiting for players", color = Color.White.copy(alpha = 0.85f))
                 }
             }
-            Game.PHASE_PLAY -> PokerPlayArea(state, game, canAct, onIntent, Modifier.weight(1f))
+            // The table and your hand are one block, centered between the header and the buttons. On a tall screen
+            // the block stays together in the middle instead of spreading apart; on a short one it fills the space
+            // and the table shrinks to fit.
+            Game.PHASE_PLAY -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                PokerPlayArea(
+                    state = state,
+                    game = game,
+                    canAct = canAct,
+                    onIntent = onIntent,
+                    modifier = Modifier.heightIn(max = PlayAreaMaxHeight),
+                )
+            }
             else -> Column(
                 modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
