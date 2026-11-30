@@ -17,7 +17,7 @@ class RuleException(message: String) : Exception(message)
 enum class Difficulty(val label: String, val description: String) {
     EASY("Easy", "Plays random legal moves and declares early, often getting caught."),
     MEDIUM("Medium", "Plays its highest-scoring group, takes low cards, and declares on a low total."),
-    HARD("Hard", "Tracks the cards it has seen, estimates your total, and declares only when it is likely to win."),
+    HARD("Hard", "Tracks the cards it has seen, declares early when it thinks your total is higher, and later only on a very low total."),
 }
 
 const val OFFLINE_CODE = "OFFLINE"
@@ -315,7 +315,7 @@ class OfflineGame(
         val average = if (unseen.isEmpty()) 6.5 else handTotal(unseen).toDouble() / unseen.size
         val opponents = seats.filter { !it.isOut && it.id != seat.id }
             .map { Opponent(it.hand.size, known[it.id]?.toList() ?: emptyList()) }
-        return BotView(seat.hand.toList(), available, average, opponents, difficulty, random)
+        return BotView(seat.hand.toList(), available, average, opponents, difficulty, random, seat.turnsStarted)
     }
 
     private fun botDiscardStep(seat: Seat) {

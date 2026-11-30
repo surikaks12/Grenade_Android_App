@@ -8,7 +8,8 @@ internal class Opponent(val handCount: Int, val knownCards: List<Card>)
 
 /**
  * Everything a computer player is allowed to look at: its own hand, the previous play (the cards it may draw),
- * the average value of cards it has not seen, and the table. It never sees other players' hidden cards.
+ * the average value of cards it has not seen, the table, and how many turns it has started this round.
+ * It never sees other players' hidden cards.
  */
 internal class BotView(
     val hand: List<Card>,
@@ -17,22 +18,37 @@ internal class BotView(
     val opponents: List<Opponent>,
     val difficulty: Difficulty,
     val random: Random,
+    val turnsStarted: Int,
 )
 
 /** Decisions for the computer players, one set per difficulty. */
 internal object BotBrain {
+    /** Opponents tend to dump their high cards, so unknown cards count for less than the average. */
+    private const val OPPONENT_DUMP_FACTOR = 0.6
+
     /** How much a hand's best next play lowers its worth. */
     private const val SYNERGY_WEIGHT = 0.4
 
-    /** The Hard computer declares as soon as its hand total is below this (the turn rules still apply). */
-    private const val HARD_DECLARE_BELOW = 15
+    /** Hard declares below this total during its early declaring turns, if it thinks the opponents are higher. */
+    private const val HARD_EARLY_DECLARE_BELOW = 15
+
+    /** The early declaring turns are the first two it is allowed to declare on: its 3rd and 4th turn of the round. */
+    private const val HARD_LAST_EARLY_TURN = 4
+
+    /** After the early turns, Hard declares only below this total. */
+    private const val HARD_LATE_DECLARE_BELOW = 7
 
     fun shouldDeclare(view: BotView): Boolean {
         val mine = handTotal(view.hand)
         return when (view.difficulty) {
             Difficulty.EASY -> mine <= 10
             Difficulty.MEDIUM -> mine <= 7
-            Difficulty.HARD -> mine < HARD_DECLARE_BELOW
+            Difficulty.HARD -> if (view.turnsStarted <= HARD_LAST_EARLY_TURN) {
+                val lowestOpponent = view.opponents.minOfOrNull { estimate(it, view.unseenAverage) }
+                mine < HARD_EARLY_DECLARE_BELOW && lowestOpponent != null && lowestOpponent > mine
+            } else {
+                mine < HARD_LATE_DECLARE_BELOW
+            }
         }
     }
 
@@ -62,6 +78,12 @@ internal object BotBrain {
                 if (best != null && handScore(view.hand + best) < deckScore) best else null
             }
         }
+    }
+
+    /** A guess at an opponent's hand total: the cards known to be theirs plus the rest at a discounted average. */
+    private fun estimate(opponent: Opponent, unseenAverage: Double): Double {
+        val unknown = (opponent.handCount - opponent.knownCards.size).coerceAtLeast(0)
+        return handTotal(opponent.knownCards) + unknown * unseenAverage * OPPONENT_DUMP_FACTOR
     }
 
     /** Lower is better: the hand's total, reduced a little if it holds a big group to play next turn. */
