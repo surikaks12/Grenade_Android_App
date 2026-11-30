@@ -79,7 +79,7 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-// Table look: a padded black rail, a wooden race track, then green felt with a betting line.
+// Table look: a padded black rail, a wooden racetrack, then green felt with a betting line.
 private val RailColor = Color(0xFF1C1410)
 private val RailSheen = Color(0xFF3A2D24)
 private val WoodColor = Color(0xFF6B4423)
@@ -122,14 +122,14 @@ private val HandBaseY = 40.dp
 private val SelectedLift = 30.dp
 private const val FLIGHT_MILLIS = 550
 
-/** A card travelling across the table. A null [card] is shown face down. [endScale] is its size on arrival. */
+/** A card traveling across the table. A null [card] is shown face down. [endScale] is its size on arrival. */
 private data class Flight(val id: Long, val from: Offset, val to: Offset, val card: Card?, val endScale: Float)
 
 /** Where one player sits: [theta] is degrees clockwise from the top, where the dealer is. */
 private data class SeatSpec(val player: Player, val theta: Double, val isMe: Boolean)
 
 /**
- * The table: a casino-style oval with a rail, race track and felt, the game logo in the middle, the dealer at the
+ * The table: a casino-style oval with a rail, racetrack and felt, the game logo in the middle, the dealer at the
  * top, and every player (you at the bottom) seated clockwise around it. Each seat shows a small fan with that
  * player's card count. [onSeatPositioned] reports where each seat is on screen, for animations.
  */
