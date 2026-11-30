@@ -1,6 +1,7 @@
 package com.surikaks.grenade.feature
 
 import com.surikaks.grenade.domain.Game
+import com.surikaks.grenade.offline.Difficulty
 
 /** Names of the gameplay actions the referee function accepts. */
 object ActionType {
@@ -26,7 +27,11 @@ data class UiState(
     val errorMessage: String? = null,
     val showDeclareDialog: Boolean = false,
     val isReady: Boolean = false,
-)
+    /** Set while playing offline against the computer; null for online games. */
+    val offlineDifficulty: Difficulty? = null,
+) {
+    val isOffline: Boolean get() = offlineDifficulty != null
+}
 
 /** User actions sent from the UI to the ViewModel (the "Intent" in MVI). */
 sealed interface GameIntent {
@@ -35,6 +40,9 @@ sealed interface GameIntent {
     data class ToggleScoreOthers(val value: Boolean) : GameIntent
     data class ToggleDeclareAfterDraw(val value: Boolean) : GameIntent
     data class EnterRoom(val create: Boolean) : GameIntent
+
+    /** Start an offline game against [opponents] computer players (1 to 3). */
+    data class StartOffline(val opponents: Int, val difficulty: Difficulty) : GameIntent
     data class ToggleCard(val cardId: String) : GameIntent
     data class SendAction(val type: String, val targetId: String = "") : GameIntent
     data object RequestDeclare : GameIntent

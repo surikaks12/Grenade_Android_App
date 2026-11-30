@@ -8,21 +8,29 @@ import com.surikaks.grenade.data.NetworkEvent
 import com.surikaks.grenade.data.Session
 import com.surikaks.grenade.data.SessionStore
 import com.surikaks.grenade.domain.Game
+import com.surikaks.grenade.offline.Difficulty
+import com.surikaks.grenade.offline.OfflineGame
+import com.surikaks.grenade.offline.RuleException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
 private const val ROOM_CODE_LENGTH = 6
 private const val MAX_NAME_LENGTH = 24
+
+/** Pause before each computer move, so the player can follow what happened. */
+private const val BOT_THINK_MS = 900L
 
 /** Holds the screen state, turns user intents into referee calls and applies private snapshots. */
 class GameViewModel(application: Application) : AndroidViewModel(application) {
@@ -41,6 +49,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var pendingCreate: Boolean? = null
     private var entryJob: Job? = null
     private var isInRoom = false
+
+    /** The running offline game, or null when playing online or not at a table. */
+    private var offline: OfflineGame? = null
+    private var botJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -64,6 +76,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             is GameIntent.ToggleScoreOthers -> mutableState.update { it.copy(scoreOthers = intent.value) }
             is GameIntent.ToggleDeclareAfterDraw -> mutableState.update { it.copy(declareAfterDraw = intent.value) }
             is GameIntent.EnterRoom -> enterRoom(intent.create, current)
+            is GameIntent.StartOffline -> startOffline(intent.opponents, intent.difficulty, current)
             is GameIntent.ToggleCard -> toggleCard(intent.cardId, current)
             is GameIntent.SendAction -> sendAction(intent.type, intent.targetId)
             GameIntent.RequestDeclare -> if (current.game?.canDeclare == true) {
@@ -74,7 +87,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 mutableState.update { it.copy(showDeclareDialog = false) }
                 sendAction(ActionType.DECLARE)
             }
-            GameIntent.ShareInvite -> current.game?.let { game ->
+            GameIntent.ShareInvite -> current.game?.takeIf { !current.isOffline }?.let { game ->
                 val text = "Join my Grenade game! Open the app, tap Join and enter room code ${game.code}."
                 viewModelScope.launch { effectChannel.send(GameEffect.ShareInvite(text)) }
             }
@@ -84,6 +97,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun onNetworkEvent(event: NetworkEvent) {
+        if (offline != null) return
         when (event) {
             NetworkEvent.Connected -> onConnected()
             NetworkEvent.Disconnected -> mutableState.update { it.copy(isConnected = false, isBusy = false) }
@@ -119,6 +133,30 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         mutableState.update { it.copy(isConnecting = true, errorMessage = null) }
         runCatching { repository.connect() }
             .onFailure { error -> mutableState.update { it.copy(isConnecting = false, errorMessage = error.message) } }
+    }
+
+    /** Starts a game on this phone against 1 to 3 computer players. No network is used. */
+    private fun startOffline(opponents: Int, difficulty: Difficulty, current: UiState) {
+        if (!current.isReady || current.isBusy || current.isConnecting) return
+        entryJob?.cancel()
+        botJob?.cancel()
+        pendingCreate = null
+        isInRoom = false
+        val engine = OfflineGame(current.name, opponents.coerceIn(1, 3), difficulty)
+        offline = engine
+        mutableState.update {
+            reduceSnapshot(it, engine.snapshot()).copy(
+                code = it.code,
+                offlineDifficulty = difficulty,
+                isConnected = true,
+                isConnecting = false,
+                isBusy = false,
+                errorMessage = null,
+            )
+        }
+        session = Session(code = session.code, name = current.name)
+        viewModelScope.launch { runCatching { sessionStore.save(session) } }
+        runBots(engine)
     }
 
     private fun toggleCard(cardId: String, current: UiState) {
@@ -161,6 +199,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Sends a gameplay action. [targetId] is a card id when drawing from the previous play. */
     private fun sendAction(type: String, targetId: String = "") {
+        offline?.let { engine ->
+            offlineAction(engine, type, targetId)
+            return
+        }
         val current = state.value
         if (current.isBusy || !current.isConnected || !isInRoom) return
         mutableState.update { it.copy(isBusy = true, errorMessage = null) }
@@ -188,9 +230,50 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Disconnects locally. The seat stays in the room; join again with the same code to resume. */
+    /** Applies the player's move to the offline game, then lets the computer players take their turns. */
+    private fun offlineAction(engine: OfflineGame, type: String, targetId: String) {
+        try {
+            when (type) {
+                ActionType.PLAY -> engine.humanPlay(state.value.selectedCardIds.toList())
+                ActionType.DRAW -> engine.humanDraw(if (targetId.isEmpty()) "deck" else "previous", targetId)
+                ActionType.DECLARE -> engine.humanDeclare()
+                ActionType.NEXT -> engine.humanNextRound()
+                else -> throw RuleException("That action is not available offline.")
+            }
+        } catch (error: RuleException) {
+            showError(error.message ?: "That move is not allowed.")
+            return
+        }
+        publishOffline(engine)
+        runBots(engine)
+    }
+
+    private fun publishOffline(engine: OfflineGame) {
+        mutableState.update { reduceSnapshot(it, engine.snapshot()).copy(code = it.code) }
+    }
+
+    /** Plays the computer turns one step at a time, with a short pause before each, until it is the player's turn. */
+    private fun runBots(engine: OfflineGame) {
+        botJob?.cancel()
+        botJob = viewModelScope.launch {
+            while (isActive && offline === engine && engine.isBotTurn) {
+                delay(BOT_THINK_MS)
+                try {
+                    engine.botAct()
+                } catch (error: RuleException) {
+                    showError(error.message ?: "The computer could not move.")
+                    break
+                }
+                publishOffline(engine)
+            }
+        }
+    }
+
+    /** Leaves the table. Online, the seat stays in the room; join again with the same code to resume. */
     private fun leaveTable() {
         entryJob?.cancel()
+        botJob?.cancel()
+        offline = null
         repository.close()
         pendingCreate = null
         isInRoom = false
@@ -198,6 +281,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 game = null, isConnected = false, isConnecting = false, isBusy = false,
                 selectedCardIds = emptySet(), showDeclareDialog = false, errorMessage = null,
+                offlineDifficulty = null,
             )
         }
     }
@@ -205,6 +289,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private fun showError(message: String) = mutableState.update { it.copy(errorMessage = message) }
 
     override fun onCleared() {
+        botJob?.cancel()
         repository.close()
         super.onCleared()
     }

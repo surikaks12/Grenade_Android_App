@@ -1,0 +1,342 @@
+package com.surikaks.grenade.offline
+
+import com.surikaks.grenade.domain.Card
+import com.surikaks.grenade.domain.Game
+import com.surikaks.grenade.domain.LastDraw
+import com.surikaks.grenade.domain.Player
+import com.surikaks.grenade.domain.RevealedHand
+import com.surikaks.grenade.domain.RoundResult
+import com.surikaks.grenade.domain.ScoreChange
+import com.surikaks.grenade.domain.Settings
+import kotlin.random.Random
+
+/** A move the rules do not allow. The message is safe to show to the player. */
+class RuleException(message: String) : Exception(message)
+
+/** How well the computer players play. */
+enum class Difficulty(val label: String, val description: String) {
+    EASY("Easy", "Plays random legal moves and declares early, often getting caught."),
+    MEDIUM("Medium", "Plays its highest-scoring group, takes low cards, and declares on a low total."),
+    HARD("Hard", "Tracks the cards it has seen, estimates your total, and declares only when it is likely to win."),
+}
+
+const val OFFLINE_CODE = "OFFLINE"
+const val HUMAN_ID = "me"
+
+private const val HAND_SIZE = 5
+private const val MAX_CARD_VALUE = 10
+private const val ACE_HIGH_RANK = 14
+private const val MIN_RUN_LENGTH = 3
+private const val MIN_DECLARE_TURN = 3
+private const val HALVING_STEP = 50
+private const val ELIMINATION_SCORE = 200
+private const val MAX_NAME_LENGTH = 24
+
+private val SUITS = listOf("\u2660", "\u2665", "\u2666", "\u2663")
+private val BOT_NAMES = listOf("Rex", "Nova", "Bolt")
+
+/** Ace 1, number cards face value, J/Q/K 10. */
+internal fun cardValue(card: Card): Int = minOf(card.rank, MAX_CARD_VALUE)
+
+internal fun handTotal(cards: List<Card>): Int = cards.sumOf { cardValue(it) }
+
+/** All 52 cards in a fixed order. */
+internal fun orderedDeck(): List<Card> =
+    SUITS.flatMap { suit -> (1..13).map { rank -> Card("$suit$rank", suit, rank) } }
+
+private fun isConsecutive(ranks: List<Int>): Boolean {
+    val sorted = ranks.sorted()
+    return sorted.indices.all { it == 0 || sorted[it] == sorted[it - 1] + 1 }
+}
+
+/**
+ * Is this selection a legal play? A single card, a pair, three or four of a kind, or a same-suit run
+ * of at least three. Aces are low or high; there is no wraparound (K-A-2 is invalid).
+ */
+internal fun isLegalPlay(cards: List<Card>): Boolean {
+    if (cards.isEmpty()) return false
+    if (cards.size == 1) return true
+    if (cards.size <= 4 && cards.all { it.rank == cards[0].rank }) return true
+    if (cards.size < MIN_RUN_LENGTH) return false
+    if (!cards.all { it.suit == cards[0].suit }) return false
+    val low = cards.map { it.rank }
+    val high = cards.map { if (it.rank == 1) ACE_HIGH_RANK else it.rank }
+    return isConsecutive(low) || isConsecutive(high)
+}
+
+private class Seat(val id: String, val name: String, val isBot: Boolean) {
+    var score = 0
+    var isOut = false
+    var hand: MutableList<Card> = mutableListOf()
+    var turnsStarted = 0
+}
+
+/**
+ * A complete Grenade game that runs on the phone: the same rules as the online referee in functions/game.js,
+ * with the player at seat "me" and 1 to 3 computer players. Room options are the defaults (opponents score their
+ * hands after a successful declaration, and declaring is allowed at the start of a turn).
+ */
+class OfflineGame(
+    humanName: String,
+    botCount: Int,
+    val difficulty: Difficulty,
+    private val random: Random = Random.Default,
+) {
+    private val human = Seat(HUMAN_ID, humanName.trim().take(MAX_NAME_LENGTH).ifEmpty { "Player" }, isBot = false)
+    private val seats: List<Seat> = listOf(human) +
+        (1..botCount.coerceIn(1, BOT_NAMES.size)).map { Seat("bot$it", BOT_NAMES[it - 1], isBot = true) }
+    private val settings = Settings()
+
+    private var phase = Game.PHASE_LOBBY
+    private var stage = ""
+    private var round = 0
+    private var turn = ""
+    private var message = ""
+    private var deck: MutableList<Card> = mutableListOf()
+    private var discard: MutableList<Card> = mutableListOf()
+    private var available: List<Card> = emptyList()
+    private var pending: List<Card> = emptyList()
+    private var lastDraw: LastDraw? = null
+    private var drawSeq = 0L
+    private var result: RoundResult? = null
+    private var winnerId = ""
+    private var roundWinnerId = ""
+
+    /** Cards a player is publicly known to hold because they took them from the previous play. */
+    private val known = mutableMapOf<String, MutableList<Card>>()
+
+    init {
+        startRound()
+    }
+
+    val isBotTurn: Boolean
+        get() = phase == Game.PHASE_PLAY && seats.first { it.id == turn }.isBot
+
+    fun humanPlay(ids: List<String>) = play(human, ids)
+
+    fun humanDraw(source: String, id: String) = draw(human, source, id)
+
+    fun humanDeclare() = declare(human)
+
+    fun humanNextRound() {
+        if (phase != Game.PHASE_RESULTS) throw RuleException("The round is not over yet.")
+        startRound()
+    }
+
+    /** The computer whose turn it is takes its next step: declare or play, or draw. */
+    fun botAct() {
+        if (phase != Game.PHASE_PLAY) return
+        val seat = seats.first { it.id == turn }
+        if (!seat.isBot) return
+        when (stage) {
+            Game.STAGE_DISCARD -> botDiscardStep(seat)
+            Game.STAGE_DRAW -> botDrawStep(seat)
+        }
+    }
+
+    /** The table as the human sees it. */
+    fun snapshot(): Game = Game(
+        code = OFFLINE_CODE,
+        hostId = HUMAN_ID,
+        myId = HUMAN_ID,
+        phase = phase,
+        stage = stage,
+        round = round,
+        turnId = turn,
+        message = message,
+        settings = settings,
+        deckCount = deck.size,
+        available = available,
+        pending = pending,
+        hand = human.hand.toList(),
+        players = seats.map { Player(it.id, it.name, it.score, it.isOut, true, it.hand.size) },
+        result = result,
+        winnerId = winnerId,
+        lastDraw = lastDraw,
+    )
+
+    private fun startRound() {
+        val active = seats.filter { !it.isOut }
+        if (active.size < 2) {
+            phase = Game.PHASE_FINISHED
+            winnerId = active.firstOrNull()?.id ?: ""
+            return
+        }
+        round += 1
+        deck = orderedDeck().shuffled(random).toMutableList()
+        discard = mutableListOf()
+        pending = emptyList()
+        lastDraw = null
+        result = null
+        known.clear()
+        for (seat in seats) {
+            seat.hand = if (seat.isOut) mutableListOf() else MutableList(HAND_SIZE) { deck.removeAt(0) }
+            seat.turnsStarted = 0
+        }
+        val first = deck.removeAt(deck.lastIndex)
+        discard.add(first)
+        available = listOf(first)
+        val starter = active.firstOrNull { it.id == roundWinnerId } ?: active[(round - 1) % active.size]
+        turn = starter.id
+        starter.turnsStarted = 1
+        phase = Game.PHASE_PLAY
+        stage = Game.STAGE_DISCARD
+        message = "Round $round started."
+    }
+
+    /** Draw from the deck, recycling older discards if it is empty. */
+    private fun drawFromDeck(): Card {
+        if (deck.isEmpty()) {
+            val reserved = available.map { it.id }.toSet()
+            val recycled = discard.filter { it.id !in reserved }
+            discard = discard.filter { it.id in reserved }.toMutableList()
+            deck = recycled.shuffled(random).toMutableList()
+        }
+        if (deck.isEmpty()) throw RuleException("No deck cards remain. Pick a card from the previous play.")
+        return deck.removeAt(deck.lastIndex)
+    }
+
+    private fun advance() {
+        val active = seats.filter { !it.isOut }
+        val index = active.indexOfFirst { it.id == turn }
+        val next = active[(index + 1) % active.size]
+        turn = next.id
+        stage = Game.STAGE_DISCARD
+        next.turnsStarted += 1
+    }
+
+    private fun play(seat: Seat, ids: List<String>) {
+        if (phase != Game.PHASE_PLAY || turn != seat.id || stage != Game.STAGE_DISCARD) {
+            throw RuleException("It is not your discard step.")
+        }
+        if (ids.toSet().size != ids.size) throw RuleException("Invalid selection.")
+        val cards = ids.mapNotNull { id -> seat.hand.find { it.id == id } }
+        if (cards.size != ids.size || !isLegalPlay(cards)) {
+            throw RuleException("Play a single card, pair, trips, four of a kind, or a same-suit run of at least three cards.")
+        }
+        seat.hand.removeAll { it.id in ids }
+        known[seat.id]?.removeAll { it.id in ids }
+        pending = cards
+        stage = Game.STAGE_DRAW
+        message = "${seat.name} played ${cards.size} card(s)."
+    }
+
+    private fun draw(seat: Seat, source: String, id: String) {
+        if (phase != Game.PHASE_PLAY || turn != seat.id || stage != Game.STAGE_DRAW) {
+            throw RuleException("Discard before drawing.")
+        }
+        val card: Card = when (source) {
+            "deck" -> drawFromDeck()
+            "previous" -> {
+                val taken = available.find { it.id == id } ?: throw RuleException("Choose a card from the previous play.")
+                discard.removeAll { it.id == id }
+                known.getOrPut(seat.id) { mutableListOf() }.add(taken)
+                taken
+            }
+            else -> throw RuleException("Invalid draw source.")
+        }
+        seat.hand.add(card)
+        drawSeq += 1
+        lastDraw = LastDraw(seat.id, source, if (source == "previous") card else null, drawSeq)
+        discard.addAll(pending)
+        available = pending
+        pending = emptyList()
+        advance()
+    }
+
+    /** The winner of a round: a successful declarer, or if caught, the lowest hand after the declarer. */
+    private fun roundWinner(active: List<Seat>, declarer: Seat, caught: Boolean): Seat {
+        if (!caught) return declarer
+        val index = active.indexOf(declarer)
+        val afterDeclarer = active.drop(index + 1) + active.take(index)
+        return afterDeclarer.reduce { best, seat -> if (handTotal(seat.hand) < handTotal(best.hand)) seat else best }
+    }
+
+    private fun declare(seat: Seat) {
+        if (phase != Game.PHASE_PLAY || turn != seat.id || stage != Game.STAGE_DISCARD) {
+            throw RuleException("You cannot declare at this point in your turn.")
+        }
+        if (seat.turnsStarted < MIN_DECLARE_TURN) {
+            throw RuleException("You cannot declare until your third turn of this round.")
+        }
+        val active = seats.filter { !it.isOut }
+        val others = active.filter { it !== seat }
+        val declared = handTotal(seat.hand)
+        val caught = others.any { handTotal(it.hand) <= declared }
+        val winner = roundWinner(active, seat, caught)
+        val before = active.associate { it.id to it.score }
+
+        if (caught) {
+            seat.score += declared + others.maxOf { handTotal(it.hand) }
+        } else if (settings.scoreOthers) {
+            others.forEach { it.score += handTotal(it.hand) }
+        }
+
+        val hands = active.map { s ->
+            val beforeRound = before.getValue(s.id)
+            val beforeHalving = s.score
+            val halved = beforeHalving > 0 && beforeHalving % HALVING_STEP == 0
+            if (halved) s.score /= 2
+            s.isOut = s.score > ELIMINATION_SCORE
+            RevealedHand(
+                name = s.name,
+                total = handTotal(s.hand),
+                hand = s.hand.toList(),
+                scoring = ScoreChange(beforeRound, beforeHalving - beforeRound, halved, s.score, s.isOut),
+            )
+        }
+        result = RoundResult(seat.name, declared, caught, hands)
+        roundWinnerId = winner.id
+        phase = Game.PHASE_RESULTS
+
+        val survivors = seats.filter { !it.isOut }
+        val startsNext = if (survivors.size > 1) " and starts the next round" else ""
+        message = if (caught) {
+            "${seat.name} was caught! ${winner.name} wins the round$startsNext."
+        } else {
+            "${seat.name} wins the round$startsNext."
+        }
+        when {
+            survivors.size <= 1 -> {
+                phase = Game.PHASE_FINISHED
+                winnerId = survivors.firstOrNull()?.id ?: ""
+            }
+            human.isOut -> {
+                phase = Game.PHASE_FINISHED
+                winnerId = survivors.minBy { it.score }.id
+                message = "You were eliminated. The game is over."
+            }
+        }
+    }
+
+    private fun viewFor(seat: Seat): BotView {
+        val seenIds = (seat.hand + discard + pending + known.values.flatten()).map { it.id }.toSet()
+        val unseen = orderedDeck().filter { it.id !in seenIds }
+        val average = if (unseen.isEmpty()) 6.5 else handTotal(unseen).toDouble() / unseen.size
+        val opponents = seats.filter { !it.isOut && it.id != seat.id }
+            .map { Opponent(it.hand.size, known[it.id]?.toList() ?: emptyList()) }
+        return BotView(seat.hand.toList(), available, average, opponents, difficulty, random)
+    }
+
+    private fun botDiscardStep(seat: Seat) {
+        val view = viewFor(seat)
+        if (seat.turnsStarted >= MIN_DECLARE_TURN && BotBrain.shouldDeclare(view)) {
+            declare(seat)
+            return
+        }
+        play(seat, BotBrain.choosePlay(view).map { it.id })
+    }
+
+    private fun botDrawStep(seat: Seat) {
+        val pick = BotBrain.chooseDraw(viewFor(seat))
+        if (pick != null) {
+            draw(seat, "previous", pick.id)
+            return
+        }
+        try {
+            draw(seat, "deck", "")
+        } catch (error: RuleException) {
+            draw(seat, "previous", available.first().id)
+        }
+    }
+}
