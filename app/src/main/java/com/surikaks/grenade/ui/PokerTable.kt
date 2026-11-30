@@ -95,10 +95,10 @@ private val AvatarColors = listOf(
     Color(0xFFFFA726), Color(0xFF42A5F5), Color(0xFF8D6E63), Color(0xFF66BB6A),
 )
 
-// Table geometry.
-private val TableHeight = 400.dp
+// Table geometry. The felt is much wider than tall so it reads as an oval, not a circle.
+private val TableHeight = 316.dp
 private val FeltTop = 36.dp
-private val FeltHeight = 360.dp
+private val FeltHeight = 250.dp
 private val CenterContentOffset = 20.dp
 
 // Cards.
@@ -108,8 +108,8 @@ private val InkBlack = Color(0xFF1B1B1F)
 private val InkRed = Color(0xFFC62828)
 private val CardBackColor = Color(0xFF1E3A8A)
 private val CardBackAccent = Color(0xFF93C5FD)
-private val TableCardWidth = 44.dp
-private val TableCardHeight = 64.dp
+private val TableCardWidth = 36.dp
+private val TableCardHeight = 52.dp
 private val HandCardWidth = 66.dp
 private val HandCardHeight = 96.dp
 private val HandSpacing = 46.dp
@@ -143,7 +143,8 @@ fun PokerTable(
         val cx = maxWidth / 2
         val cy = FeltTop + FeltHeight / 2
         val rx = maxWidth / 2 - seatWidth / 2 - 2.dp
-        val ry = FeltHeight / 2 - seatHeight / 2 - 8.dp
+        // Seats straddle the rail, so the ring of seats is a little taller than the felt.
+        val ry = FeltHeight / 2 - seatHeight / 2 + 20.dp
 
         Canvas(Modifier.align(Alignment.TopCenter).padding(top = FeltTop).fillMaxWidth().height(FeltHeight)) {
             val rail = 16.dp.toPx()
@@ -167,7 +168,7 @@ fun PokerTable(
         }
 
         // The game logo and name in the middle of the table, as on a casino table.
-        TableLogo(Modifier.align(Alignment.TopCenter).padding(top = FeltTop + 36.dp))
+        TableLogo(Modifier.align(Alignment.TopCenter).padding(top = FeltTop + 34.dp))
 
         Box(
             modifier = Modifier.align(Alignment.TopCenter).padding(top = FeltTop).fillMaxWidth().height(FeltHeight)
@@ -245,23 +246,23 @@ fun PokerTable(
 private fun TableLogo(modifier: Modifier = Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            modifier = Modifier.size(68.dp).clip(CircleShape).background(LogoBackdrop)
+            modifier = Modifier.size(42.dp).clip(CircleShape).background(LogoBackdrop)
                 .border(2.dp, Gold.copy(alpha = 0.8f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Image(
                 painter = painterResource(R.drawable.ic_launcher_foreground),
                 contentDescription = "Grenade logo",
-                modifier = Modifier.requiredSize(104.dp),
+                modifier = Modifier.requiredSize(64.dp),
             )
         }
         Text(
             text = "GRENADE",
             color = Gold.copy(alpha = 0.9f),
-            fontSize = 11.sp,
+            fontSize = 10.sp,
             fontWeight = FontWeight.Black,
             letterSpacing = 3.sp,
-            modifier = Modifier.padding(top = 3.dp),
+            modifier = Modifier.padding(top = 2.dp),
         )
     }
 }
@@ -377,7 +378,7 @@ fun PokerPlayArea(state: UiState, game: Game, canAct: Boolean, onIntent: (GameIn
             handPos.x + handSize.width / 2f - size.x / 2f,
             handPos.y + handSize.height * 0.6f - size.y / 2f,
         )
-        startFlight(from, to, card, 1.45f)
+        startFlight(from, to, card, 1.8f)
     }
 
     // Show other players' draws: the card leaves the deck (face down) or the previous play (face up) for their seat.
@@ -394,7 +395,7 @@ fun PokerPlayArea(state: UiState, game: Game, canAct: Boolean, onIntent: (GameIn
             seat.x + with(density) { 26.dp.toPx() } - size.x / 2f,
             seat.y + with(density) { 20.dp.toPx() } - size.y / 2f,
         )
-        startFlight(from, to, card, 0.55f)
+        startFlight(from, to, card, 0.8f)
     }
 
     val whoseTurn = if (game.isMyTurn) "Your turn" else "${game.players.find { it.id == game.turnId }?.name ?: "Player"}'s turn"
@@ -468,10 +469,9 @@ private fun TableCenter(
     onDeckClick: () -> Unit,
     onPickAvailable: (Card) -> Unit,
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Deck", color = Color.White, fontSize = 10.sp)
                 Box(
                     modifier = Modifier
                         .size(TableCardWidth + 6.dp, TableCardHeight + 6.dp)
@@ -483,40 +483,45 @@ private fun TableCenter(
                     CardBack(TableCardWidth, TableCardHeight, Modifier.offset(3.dp, 3.dp))
                     CardBack(TableCardWidth, TableCardHeight, Modifier.offset(6.dp, 6.dp))
                 }
-                Text("${game.deckCount} left", color = Color.White, fontSize = 10.sp)
+                Text("Deck \u00b7 ${game.deckCount}", color = Color.White, fontSize = 10.sp)
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Previous play", color = Color.White, fontSize = 10.sp)
                 if (game.available.isEmpty()) {
-                    Text("No cards", color = Color.White.copy(alpha = 0.7f), fontSize = 10.sp, modifier = Modifier.padding(top = 20.dp))
+                    Box(Modifier.size(TableCardWidth + 6.dp, TableCardHeight + 6.dp), contentAlignment = Alignment.Center) {
+                        Text("No cards", color = Color.White.copy(alpha = 0.7f), fontSize = 10.sp)
+                    }
                 } else {
                     OverlappedCards(
                         cards = game.available,
                         cardWidth = TableCardWidth,
                         cardHeight = TableCardHeight,
-                        maxTotalWidth = 104.dp,
-                        maxStep = 24.dp,
+                        maxTotalWidth = 96.dp,
+                        maxStep = 22.dp,
                         highlight = canDraw,
                         hiddenIds = hiddenIds,
                         onPositioned = onAvailablePositioned,
                         onClick = if (canDraw) onPickAvailable else null,
+                        modifier = Modifier.padding(top = 3.dp, bottom = 3.dp),
                     )
                 }
+                Text("Previous play", color = Color.White, fontSize = 10.sp)
             }
         }
         if (game.pending.isNotEmpty()) {
-            Text("Current play", color = Color.White.copy(alpha = 0.8f), fontSize = 10.sp)
-            OverlappedCards(
-                cards = game.pending,
-                cardWidth = 32.dp,
-                cardHeight = 46.dp,
-                maxTotalWidth = 104.dp,
-                maxStep = 16.dp,
-                highlight = false,
-                hiddenIds = emptySet(),
-                onPositioned = { _, _ -> },
-                onClick = null,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Current play", color = Color.White.copy(alpha = 0.8f), fontSize = 10.sp)
+                OverlappedCards(
+                    cards = game.pending,
+                    cardWidth = 26.dp,
+                    cardHeight = 38.dp,
+                    maxTotalWidth = 80.dp,
+                    maxStep = 14.dp,
+                    highlight = false,
+                    hiddenIds = emptySet(),
+                    onPositioned = { _, _ -> },
+                    onClick = null,
+                )
+            }
         }
     }
 }
@@ -532,9 +537,10 @@ private fun OverlappedCards(
     hiddenIds: Set<String>,
     onPositioned: (String, Offset) -> Unit,
     onClick: ((Card) -> Unit)?,
+    modifier: Modifier = Modifier,
 ) {
     val step = if (cards.size <= 1) 0.dp else minOf(maxStep, (maxTotalWidth - cardWidth) / (cards.size - 1))
-    Box(Modifier.width(cardWidth + step * (cards.size - 1)).height(cardHeight)) {
+    Box(modifier.width(cardWidth + step * (cards.size - 1)).height(cardHeight)) {
         cards.forEachIndexed { index, card ->
             key(card.id) {
                 Box(
@@ -548,8 +554,8 @@ private fun OverlappedCards(
                         card = card,
                         width = cardWidth,
                         height = cardHeight,
-                        rankSize = if (cardWidth < 40.dp) 9.sp else 12.sp,
-                        suitSize = if (cardWidth < 40.dp) 14.sp else 20.sp,
+                        rankSize = if (cardWidth < 30.dp) 8.sp else if (cardWidth < 40.dp) 9.sp else 12.sp,
+                        suitSize = if (cardWidth < 30.dp) 11.sp else if (cardWidth < 40.dp) 14.sp else 20.sp,
                         highlight = highlight,
                     )
                 }
@@ -645,7 +651,7 @@ private fun FlyingCard(flight: Flight, rootOrigin: Offset, onDone: () -> Unit) {
         if (flight.card == null) {
             CardBack(TableCardWidth, TableCardHeight)
         } else {
-            CardFaceView(flight.card, TableCardWidth, TableCardHeight, rankSize = 12.sp, suitSize = 20.sp)
+            CardFaceView(flight.card, TableCardWidth, TableCardHeight, rankSize = 9.sp, suitSize = 14.sp)
         }
     }
 }
