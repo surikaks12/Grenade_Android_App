@@ -291,9 +291,9 @@ fun LandscapePlayArea(
 }
 
 /**
- * Round or game results in landscape, with no scrolling: the message and who declared at the top, a grid of every
- * player's revealed hand and score change, and the Next round or Back to start button at the bottom, centered in
- * the right half of the screen.
+ * Round or game results in landscape, with no scrolling: on the left (three quarters of the width) the message, who
+ * declared and a grid of every player's revealed hand and score change; on the right a column with the Next round or
+ * Back to start button centered both ways in the empty space.
  */
 @Composable
 fun LandscapeResults(
@@ -311,61 +311,59 @@ fun LandscapeResults(
         else -> 4
     }
     val cardWidth = if (columns >= 4) 24.dp else 30.dp
-    Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Column(Modifier.fillMaxWidth()) {
-            if (game.phase == Game.PHASE_FINISHED) {
-                val winner = game.players.find { it.id == game.winnerId }?.name ?: "Nobody"
-                Text("$winner wins the game!", style = MaterialTheme.typography.titleMedium)
-            }
-            Text(game.message, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (result != null) {
-                Text(
-                    "${result.declarer} declared ${result.total} \u00b7 ${if (result.wasCaught) "caught" else "successful"}",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-        }
-        if (result != null) {
-            result.hands.chunked(columns).forEach { rowHands ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    rowHands.forEach { hand ->
-                        val score = hand.scoring
-                        val halved = if (score.wasHalved) " \u2192 halved" else ""
-                        val eliminated = if (score.isOut) " \u00b7 OUT" else ""
-                        LsHandCell(
-                            header = "${hand.name} \u00b7 total ${hand.total}",
-                            cards = hand.hand,
-                            cardWidth = cardWidth,
-                            footer = "${score.before} + ${score.added}$halved = ${score.after}$eliminated",
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    repeat(columns - rowHands.size) { Spacer(Modifier.weight(1f)) }
+    Row(modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(3f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.fillMaxWidth()) {
+                if (game.phase == Game.PHASE_FINISHED) {
+                    val winner = game.players.find { it.id == game.winnerId }?.name ?: "Nobody"
+                    Text("$winner wins the game!", style = MaterialTheme.typography.titleMedium)
+                }
+                Text(game.message, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (result != null) {
+                    Text(
+                        "${result.declarer} declared ${result.total} \u00b7 ${if (result.wasCaught) "caught" else "successful"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
             }
-        } else {
-            game.players.forEach { player ->
-                Text("${player.name} \u00b7 ${player.score} pts", style = MaterialTheme.typography.bodyMedium)
+            if (result != null) {
+                result.hands.chunked(columns).forEach { rowHands ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        rowHands.forEach { hand ->
+                            val score = hand.scoring
+                            val halved = if (score.wasHalved) " \u2192 halved" else ""
+                            val eliminated = if (score.isOut) " \u00b7 OUT" else ""
+                            LsHandCell(
+                                header = "${hand.name} \u00b7 total ${hand.total}",
+                                cards = hand.hand,
+                                cardWidth = cardWidth,
+                                footer = "${score.before} + ${score.added}$halved = ${score.after}$eliminated",
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        repeat(columns - rowHands.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            } else {
+                game.players.forEach { player ->
+                    Text("${player.name} \u00b7 ${player.score} pts", style = MaterialTheme.typography.bodyMedium)
+                }
             }
         }
-        Spacer(Modifier.weight(1f))
-        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-            Spacer(Modifier.weight(1f))
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                when {
-                    game.phase == Game.PHASE_RESULTS && isHost -> Button(
-                        { onIntent(GameIntent.SendAction(ActionType.NEXT)) },
-                        enabled = canAct,
-                    ) { Text("Next round") }
-                    game.phase == Game.PHASE_RESULTS -> Text(
-                        "Waiting for the host to start the next round.",
-                        style = MaterialTheme.typography.bodySmall,
-                        textAlign = TextAlign.Center,
-                    )
-                    game.phase == Game.PHASE_FINISHED && state.isOffline -> Button({ onIntent(GameIntent.LeaveTable) }) {
-                        Text("Back to start")
-                    }
+        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+            when {
+                game.phase == Game.PHASE_RESULTS && isHost -> Button(
+                    { onIntent(GameIntent.SendAction(ActionType.NEXT)) },
+                    enabled = canAct,
+                ) { Text("Next round") }
+                game.phase == Game.PHASE_RESULTS -> Text(
+                    "Waiting for the host to start the next round.",
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center,
+                )
+                game.phase == Game.PHASE_FINISHED && state.isOffline -> Button({ onIntent(GameIntent.LeaveTable) }) {
+                    Text("Back to start")
                 }
             }
         }
