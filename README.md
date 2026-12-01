@@ -4,7 +4,7 @@ Native Android client (Kotlin, Jetpack Compose, MVI) for the Grenade card game. 
 
 ## Status
 
-The online backend (Cloud Functions and database rules) is deployed to the Firebase project `grenade-4d3b1`, and the card rules engine has 25 Node unit tests (`functions/test`). The newest app features were added after that last full check: offline play against the computer, the swipeable How to play slides, the settings dialog with vibration, and the centered table layout. Build the app and test them on a real device before relying on them, and test a full online game with two or more phones before any store submission (see the checklist below).
+The online backend (Cloud Functions and database rules) is deployed to the Firebase project `grenade-4d3b1`, and the card rules engine has 32 Node unit tests (`functions/test`). The newest app features were added after that last full check: offline play against the computer, the swipeable How to play slides, the settings dialog with vibration, and the centered table layout. Build the app and test them on a real device before relying on them, and test a full online game with two or more phones before any store submission (see the checklist below).
 
 ## How it works
 
