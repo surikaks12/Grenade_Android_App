@@ -91,12 +91,29 @@ test('successful declaration scores nobody when scoreOthers is off', () => {
   assert.equal(r.players[1].score, 0);
 });
 
-test('caught declaration adds own total plus the highest opposing total', () => {
+test('caught declaration: declarer adds own total plus the highest opposing total, higher hands add their own', () => {
   const r = playRoom([[card(S, 5)], [card(D, 5)], [card(H, 13)]]);
   game.declare(r, r.players[0]);
   assert.equal(r.result.caught, true);
   assert.equal(r.players[0].score, 5 + 10);
   assert.equal(r.players[1].score, 0);
+  assert.equal(r.players[2].score, 10);
+});
+
+test('caught declaration: lower hands add nothing and higher hands add their totals', () => {
+  const r = playRoom([[card(S, 6)], [card(D, 4)], [card(H, 9)], [card(C, 7)]]);
+  game.declare(r, r.players[0]);
+  assert.equal(r.result.caught, true);
+  assert.equal(r.players[0].score, 6 + 9);
+  assert.equal(r.players[1].score, 0);
+  assert.equal(r.players[2].score, 9);
+  assert.equal(r.players[3].score, 7);
+});
+
+test('caught declaration still scores higher hands when scoreOthers is off', () => {
+  const r = playRoom([[card(S, 6)], [card(D, 4)], [card(H, 9)]], { scoreOthers: false });
+  game.declare(r, r.players[0]);
+  assert.equal(r.players[2].score, 9);
 });
 
 test('a total of exactly 50 is halved once', () => {

@@ -174,9 +174,12 @@ function roundWinner(active, declarer, caught) {
 }
 
 /**
- * End the round with a declaration. Caught if any opponent has an equal or lower total;
- * the declarer then adds their total plus the highest opposing total. Positive exact
- * multiples of 50 are halved once, then scores above 200 are eliminated.
+ * End the round with a declaration. Caught if any opponent has an equal or lower total.
+ * When caught, the declarer adds their total plus the highest opposing total, and every
+ * opponent with a higher total than the declarer adds their own total; opponents with an
+ * equal or lower total add nothing. When the declaration succeeds, opponents add their
+ * totals if the room option scoreOthers is on. Positive exact multiples of 50 are halved
+ * once, then scores above 200 are eliminated.
  */
 function declare(room, player) {
   const requiredStage = room.settings.declareTiming === 'after' ? 'declare' : 'discard';
@@ -195,6 +198,9 @@ function declare(room, player) {
 
   if (caught) {
     player.score += declared + Math.max(...others.map(total));
+    others.forEach((p) => {
+      if (total(p) > declared) p.score += total(p);
+    });
   } else if (room.settings.scoreOthers) {
     others.forEach((p) => { p.score += total(p); });
   }
