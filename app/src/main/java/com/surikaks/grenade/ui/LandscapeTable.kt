@@ -48,6 +48,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -290,8 +291,9 @@ fun LandscapePlayArea(
 }
 
 /**
- * Round or game results in landscape, with no scrolling: a header (message, who declared, and the Next round or
- * Back to start button) above a grid of every player's revealed hand and score change.
+ * Round or game results in landscape, with no scrolling: the message and who declared at the top, a grid of every
+ * player's revealed hand and score change, and the Next round or Back to start button at the bottom, centered in
+ * the right half of the screen.
  */
 @Composable
 fun LandscapeResults(
@@ -309,35 +311,19 @@ fun LandscapeResults(
         else -> 4
     }
     val cardWidth = if (columns >= 4) 24.dp else 30.dp
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f)) {
-                if (game.phase == Game.PHASE_FINISHED) {
-                    val winner = game.players.find { it.id == game.winnerId }?.name ?: "Nobody"
-                    Text("$winner wins the game!", style = MaterialTheme.typography.titleMedium)
-                }
-                Text(game.message, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (result != null) {
-                    Text(
-                        "${result.declarer} declared ${result.total} \u00b7 ${if (result.wasCaught) "caught" else "successful"}",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
+    Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.fillMaxWidth()) {
+            if (game.phase == Game.PHASE_FINISHED) {
+                val winner = game.players.find { it.id == game.winnerId }?.name ?: "Nobody"
+                Text("$winner wins the game!", style = MaterialTheme.typography.titleMedium)
             }
-            when {
-                game.phase == Game.PHASE_RESULTS && isHost -> Button(
-                    { onIntent(GameIntent.SendAction(ActionType.NEXT)) },
-                    enabled = canAct,
-                ) { Text("Next round") }
-                game.phase == Game.PHASE_RESULTS -> Text(
-                    "Waiting for the host to start the next round.",
+            Text(game.message, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (result != null) {
+                Text(
+                    "${result.declarer} declared ${result.total} \u00b7 ${if (result.wasCaught) "caught" else "successful"}",
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.widthIn(max = 170.dp),
+                    fontWeight = FontWeight.Bold,
                 )
-                game.phase == Game.PHASE_FINISHED && state.isOffline -> Button({ onIntent(GameIntent.LeaveTable) }) {
-                    Text("Back to start")
-                }
             }
         }
         if (result != null) {
@@ -361,6 +347,26 @@ fun LandscapeResults(
         } else {
             game.players.forEach { player ->
                 Text("${player.name} \u00b7 ${player.score} pts", style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                when {
+                    game.phase == Game.PHASE_RESULTS && isHost -> Button(
+                        { onIntent(GameIntent.SendAction(ActionType.NEXT)) },
+                        enabled = canAct,
+                    ) { Text("Next round") }
+                    game.phase == Game.PHASE_RESULTS -> Text(
+                        "Waiting for the host to start the next round.",
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center,
+                    )
+                    game.phase == Game.PHASE_FINISHED && state.isOffline -> Button({ onIntent(GameIntent.LeaveTable) }) {
+                        Text("Back to start")
+                    }
+                }
             }
         }
     }
