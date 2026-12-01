@@ -70,8 +70,13 @@ function handle(room, uid, data) {
   }
 }
 
-/** What [player] is allowed to see: their own hand, public cards, counts, scores and the last draw. */
+/**
+ * What [player] is allowed to see: their own hand, public cards, counts, scores and the last draw.
+ * The previous round's result is only included while it is on screen (results and finished phases);
+ * sending it during play would add every player's revealed hand to every move for nothing.
+ */
 function snapshot(room, player) {
+  const showResult = room.phase === 'results' || room.phase === 'finished';
   return {
     code: room.code,
     host: room.host,
@@ -90,7 +95,7 @@ function snapshot(room, player) {
       id: p.id, name: p.name, score: p.score, out: p.out, connected: true, count: p.hand.length,
     })),
     lastDraw: room.lastDraw || null,
-    result: room.result || null,
+    result: showResult ? room.result || null : null,
     winner: room.winner || '',
   };
 }
