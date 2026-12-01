@@ -78,18 +78,6 @@ firebase deploy --only functions,database
 
 Offline play and all screen changes need only a new app build, not a backend deploy.
 
-## Data and running costs
-
-Every move runs the `action` function, which reads the whole room, applies the move and writes each player's view. To keep downloads small:
-
-- The saved room at `rooms/{code}/state` stores each card as its short id (for example the five of spades) instead of a full card object. `functions/store.js` expands it after loading and compacts it before saving (`compact` and `expand`); rooms saved in the older format still load.
-- A player's view contains the last round's result only while the results or game-over screen is showing, and the saved room clears it when the next round starts.
-- The scheduled cleanup deletes rooms and views that have had no move for 2 hours, and also the `userRooms/{uid}` pointers that referred to those rooms. Pointers left over from before this change are not removed automatically; delete them in the console if you like (it is safe when their rooms are gone).
-
-Measured on a 2-player test, a move downloads about 3.4 KB. Rough monthly estimates, assuming each daily user plays 2 games a day at 4-player tables (about 77 backend calls and 0.45 MB of downloads per user per day) and Firebase's published Blaze prices: free up to about 800 daily users, about $170 at 10,000, about $1,900 at 100,000 and about $19,000 at 1 million. Check the Usage and billing page after a few real games; these are estimates, not guarantees.
-
-Limits to plan for at large scale: one Realtime Database handles roughly 1,000 writes per second and 200,000 simultaneous connections, so very large audiences would need rooms spread across several databases; and `maxInstances` is 20 in `functions/index.js`, which should be raised before a big launch.
-
 ## Add your Firebase config (required before building)
 
 `app/google-services.json` is **not** in this repository. It is listed in `.gitignore`, and the app will not build without it. Each developer adds their own copy:
