@@ -4,7 +4,7 @@ Native Android client (Kotlin, Jetpack Compose, MVI) for the Grenade card game. 
 
 ## Status
 
-The online backend (Cloud Functions and database rules) is deployed to the Firebase project `grenade-4d3b1`, and the card rules engine has Node unit tests (`functions/test`; run `npm test` in `functions` for the current count). Several changes were made after the last full check and have not all been tested on a device: offline play against the computer, the swipeable How to play slides (also opened by the table's ? button), the settings dialog with vibration, the centered table layout, the caught-declaration scoring rule below, and the smaller database storage format. Build the app and test them on a real device before relying on them, and test a full online game with two or more phones before any store submission (see the checklist below). After changing anything in `functions/`, run `firebase deploy --only functions` so online games use it.
+The online backend (Cloud Functions and database rules) is deployed to the Firebase project `grenade-4d3b1`, and the card rules engine has Node unit tests (`functions/test`; run `npm test` in `functions` for the current count). The landscape layout and the compact results screens (portrait and landscape) have been tested on a device. Several other changes were made after the last full check and have not all been tested on a device: offline play against the computer, the swipeable How to play slides (also opened by the table's ? button), the settings dialog with vibration, the centered table layout, the caught-declaration scoring rule below, and the smaller database storage format. Build the app and test them on a real device before relying on them, and test a full online game with two or more phones before any store submission (see the checklist below). After changing anything in `functions/`, run `firebase deploy --only functions` so online games use it.
 
 ## How it works
 
@@ -50,10 +50,22 @@ The thresholds are constants at the top of `BotBrain.kt`. An offline game cannot
 - **Offline page:** opens from Play offline. Choose your name, 1, 2 or 3 computer opponents, and Easy, Medium or Hard, then tap **Start game**.
 - **How to play slides:** a full-screen set of 7 illustrated slides you swipe left and right (goal, play cards, draw, declare, safe or caught, scoring, next round). The X or the phone's back button closes it. The **How to play** button on the first page and the **?** button at the table both open these same slides. (`ui/HowToPlaySlides.kt`)
 - **Table:** lobby, play, results and game-over screens. During play the table and your fanned hand are one block, centered vertically between the header and the buttons; on short screens the table shrinks to fit. The header has the back arrow, the room or offline label, an **Invite** button (online only), the settings gear and a **?** button that opens the slides. The back arrow or the phone's back gesture asks for confirmation: online, your seat stays in the room (use Join or resume with the same code to return); offline, the game ends.
+- **Results and game over (portrait):** the message and who declared at the top, then every player's revealed hand as small cards with "before + added = after" under it (one column for up to 4 players, two columns for more), so it fits without scrolling. The **Next round** button (or **Back to start** after an offline game) is in the bottom bar. (`PortraitResults` in `ui/GrenadeScreen.kt`)
 - **Settings:** the gear is on every screen. It opens a dialog with a **Vibration** switch, which is on by default and saved on the phone. When on, a rejected move at the table makes the phone buzz twice. (`ui/SettingsDialog.kt`, `ui/Haptics.kt`)
-- **Errors:** invalid moves and connection problems appear as a red message pinned to the bottom of the screen, stay visible while you scroll, and disappear after a few seconds.
+- **Errors:** invalid moves and connection problems appear as a red message pinned to the bottom of the screen and disappear after a few seconds.
 
 The older written-rules overlay (`RulesOverlay` in `ui/HowToPlaySection.kt`) is no longer shown anywhere and can be deleted.
+
+### Landscape layout
+
+The app switches layout when the phone is held sideways (`LocalConfiguration` orientation in `ui/GrenadeScreen.kt`). Portrait is the original layout. The goal in landscape is that no screen needs scrolling; scrolling stays in the code only as a fallback for very short screens or very large text sizes.
+
+- **First, join and offline pages:** two columns, centered and up to 760 dp wide (`PageLayout` in `GrenadeScreen.kt`). Logo on the left and controls on the right on the first page; explanation on the left and controls on the right on the other two.
+- **Lobby and play:** `ui/LandscapeTable.kt`. The table keeps its oval shape on the left (56 percent of the width, between 340 and 460 dp wide, full height). On the right are whose turn it is, your hand as small cards you tap to select, and the Play (or End turn) and Declare buttons. There is no bottom bar in landscape. The deck and the previous play are tappable, and draws are animated (yours flies into your hand, other players' fly to their seat).
+- **Results and game over:** `LandscapeResults` in `LandscapeTable.kt`. The left three quarters show the message, who declared and a grid of every hand with its score change (2 columns for up to 4 players, 3 for 5 to 6, 4 for 7 to 8). The right quarter holds the **Next round** button (or **Back to start**, or the waiting message), centered both ways.
+- **How to play slides:** picture on the left, title and text on the right, with smaller text so the longest slide fits.
+
+The landscape table has its own card drawing and flying-card animation (the `Ls` functions in `LandscapeTable.kt`), separate from the portrait ones in `ui/PokerTable.kt` and the result cards in `GrenadeScreen.kt`. If you change how cards look or how draws animate, change them in each place.
 
 ### Room options
 
@@ -125,6 +137,7 @@ Then run `./gradlew bundleRelease`. Release builds enable R8 shrinking.
 - Check Google Play's current target API requirement.
 - App Check and API key restrictions (above).
 - Real-device tests: create/join, reconnect, rotation, a full online round that ends in a declaration (check the results screen and the scores, including a caught declaration with three players), offline mode against each difficulty with 1 to 3 computers, vibration on and off, the How to play slides from both the first page and the table's ? button, airplane mode, small and tall screens (the table and hand block, the two first-page buttons side by side, the card fan on the splash), TalkBack.
+- Landscape and results screens: tested on one device. Still worth a check on a small and a large phone: a hand of more than 10 cards, the results screens with 2, 4 and 8 players, the slides (the Safe or caught slide has the most text), and rotating in the middle of a round.
 - Choose a license; none is included.
 
 ## Known limitations
@@ -134,5 +147,7 @@ Then run `./gradlew bundleRelease`. Release builds enable R8 shrinking.
 - Online rooms are deleted after 2 hours without activity. A scheduled function checks every 30 minutes, so a room is removed between 2 and 2.5 hours after its last move, along with the players' private views and the room pointers of its players.
 - Offline games cannot be resumed and use only the default room options.
 - The table is at most 316 dp tall (`TableHeight` in `ui/PokerTable.kt`), so on very tall screens there is empty space around the table and hand block.
+- In landscape the table is never narrower than 340 dp, so on a very narrow phone the hand column beside it is tight.
+- The results screens are tuned for up to 8 players with hands of about 5 cards; much larger hands or text sizes may fall back to scrolling.
 - No push notifications or background play; foreground only.
 - Invites share the room code as text; there are no deep links.
