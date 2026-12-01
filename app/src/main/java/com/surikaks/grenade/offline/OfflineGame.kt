@@ -252,6 +252,11 @@ class OfflineGame(
         return afterDeclarer.reduce { best, seat -> if (handTotal(seat.hand) < handTotal(best.hand)) seat else best }
     }
 
+    /**
+     * Caught (an opponent has an equal or lower total): the declarer adds their total plus the highest opposing
+     * total, and every opponent with a higher total than the declarer adds their own total; opponents with an
+     * equal or lower total add nothing. Successful: opponents add their totals if the room option is on.
+     */
     private fun declare(seat: Seat) {
         if (phase != Game.PHASE_PLAY || turn != seat.id || stage != Game.STAGE_DISCARD) {
             throw RuleException("You cannot declare at this point in your turn.")
@@ -268,6 +273,7 @@ class OfflineGame(
 
         if (caught) {
             seat.score += declared + others.maxOf { handTotal(it.hand) }
+            others.filter { handTotal(it.hand) > declared }.forEach { it.score += handTotal(it.hand) }
         } else if (settings.scoreOthers) {
             others.forEach { it.score += handTotal(it.hand) }
         }

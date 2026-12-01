@@ -115,11 +115,13 @@ private val Slides = listOf(
     Slide(
         title = "Safe or caught",
         body = "If every opponent has a higher total, your declaration works. If any opponent has the same total or lower, you are caught. " +
-            "When it works, opponents score their hand totals, or nothing, depending on the room setting. When you are caught, you score your own total plus the highest opponent total.",
+            "When it works, opponents score their hand totals, or nothing, depending on the room setting. " +
+            "When you are caught, you score your own total plus the highest opponent total, and every opponent with a higher total than yours scores their own total too. " +
+            "Opponents with the same total or lower score nothing.",
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Panel("Safe \u2713", SlideSafe, listOf("You declare 9", "Others: 14 and 20", "Opponents score"))
-            Panel("Caught \u2717", SlideCaught, listOf("You declare 9", "Another player: 7", "You score 9 + 20"))
+            Panel("Caught \u2717", SlideCaught, listOf("You declare 9", "Others: 7 and 14", "You score 9 + 14", "The 14 scores 14", "The 7 scores 0"))
         }
     },
     Slide(

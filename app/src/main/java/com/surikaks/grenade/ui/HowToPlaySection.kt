@@ -32,7 +32,7 @@ private val HowToPlaySteps = listOf(
     "Your turn" to "First play cards from your hand: a single card, a pair, three or four of a kind, or a same-suit run of 3 or more. Ace is low or high, with no wraparound.",
     "Draw" to "Then draw exactly one card, either from the deck or from the previous play. You can never draw from your own current play.",
     "Declare" to "When you think your hand is the lowest, declare. Declarations unlock on your third turn of each round. The room's setting decides whether you declare at the start of your turn or after playing and drawing.",
-    "Getting caught" to "If any opponent has a tied or lower total, you are caught. You then add your own total plus the highest other active total to your score.",
+    "Getting caught" to "If any opponent has a tied or lower total, you are caught. You add your own total plus the highest other active total to your score, and every opponent with a higher total than yours adds their own total. Opponents with a tied or lower total add nothing.",
     "Scoring" to "If your declaration succeeds, opponents score their hand totals or zero, depending on the room setting. A positive score that is an exact multiple of 50 is halved once.",
     "Next round" to "The winner of a round starts the next one. If a declaration is caught, the opponent with the lowest hand wins; ties go to the first player after the declarer.",
 )
