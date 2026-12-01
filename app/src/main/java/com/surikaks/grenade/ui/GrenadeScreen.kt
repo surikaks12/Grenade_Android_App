@@ -1,5 +1,6 @@
 package com.surikaks.grenade.ui
 
+import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -46,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -77,6 +81,10 @@ private val CardInkBlack = Color(0xFF1B1B1F)
 private val CardInkRed = Color(0xFFC62828)
 private val CardEdgeColor = Color(0xFF9E9E9E)
 
+// The first pages and the results list are never wider than this, so on a wide (landscape) screen they stay a column.
+private val PageMaxWidth = 480.dp
+private val ResultsMaxWidth = 560.dp
+
 /**
  * The tallest the table plus your fanned hand ever gets: the table at full size, the hand area (150 dp) and the
  * small gap between them. On screens taller than this the whole block is centered; on shorter screens it fills the
@@ -88,11 +96,13 @@ private val PlayAreaMaxHeight = TableHeight + 158.dp
  * Root screen. Without a room it shows the start page, or the join page or offline page after tapping those buttons;
  * once a game snapshot arrives (online or offline) it shows the table, which fits the screen without scrolling, with the
  * actions pinned to the bottom. The settings button is on every page. The main page has a How to play button, and the
- * table has a ? button; both open the same swipeable slides.
+ * table has a ? button; both open the same swipeable slides. Held sideways, the first pages become a centered column
+ * and the table screens use the landscape layout in LandscapeTable.kt (table on the left, hand and buttons on the right).
  */
 @Composable
 fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
     val context = LocalContext.current
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     var showLeaveDialog by remember { mutableStateOf(false) }
     var showJoinPage by rememberSaveable { mutableStateOf(false) }
     var showOfflinePage by rememberSaveable { mutableStateOf(false) }
@@ -128,6 +138,9 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
         }
     }
 
+    // In landscape the lobby and play screens carry their own buttons beside the table, so there is no bottom bar.
+    val showBottomBar = game != null && !(landscape && (game.phase == Game.PHASE_PLAY || game.phase == Game.PHASE_LOBBY))
+
     Scaffold(
         snackbarHost = {
             SnackbarHost(snackbarHostState) { data ->
@@ -138,32 +151,39 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
                 )
             }
         },
-        bottomBar = { if (game != null) GameBottomBar(state, game, onIntent) },
+        bottomBar = { if (game != null && showBottomBar) GameBottomBar(state, game, onIntent) },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             if (game == null) {
-                Column(
-                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                Box(
+                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                    contentAlignment = Alignment.TopCenter,
                 ) {
-                    when {
-                        showJoinPage -> JoinPage(state, onIntent, onBack = { showJoinPage = false })
-                        showOfflinePage -> OfflinePage(state, onIntent, onBack = { showOfflinePage = false })
-                        else -> StartPage(
-                            state = state,
-                            onIntent = onIntent,
-                            onJoin = { showJoinPage = true },
-                            onOffline = { showOfflinePage = true },
-                            onHowToPlay = { showSlides = true },
-                        )
+                    Column(
+                        modifier = Modifier.widthIn(max = PageMaxWidth).fillMaxWidth().padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        when {
+                            showJoinPage -> JoinPage(state, onIntent, onBack = { showJoinPage = false })
+                            showOfflinePage -> OfflinePage(state, onIntent, onBack = { showOfflinePage = false })
+                            else -> StartPage(
+                                state = state,
+                                onIntent = onIntent,
+                                onJoin = { showJoinPage = true },
+                                onOffline = { showOfflinePage = true },
+                                onHowToPlay = { showSlides = true },
+                                compact = landscape,
+                            )
+                        }
+                        LoadingBar(state)
                     }
-                    LoadingBar(state)
                 }
                 SettingsButton({ showSettings = true }, Modifier.align(Alignment.TopEnd).padding(12.dp))
             } else {
                 TableScreen(
                     state = state,
                     game = game,
+                    landscape = landscape,
                     onIntent = onIntent,
                     onBack = { showLeaveDialog = true },
                     onHelp = { showSlides = true },
@@ -247,6 +267,7 @@ private fun LoadingBar(state: UiState) {
  * First page: the game logo, the name box, Create new room and Join or resume side by side, a Play offline button
  * for a game against the computer, and a How to play button that opens the slides. New rooms use the defaults:
  * opponents score their hands on a successful declaration, and declaring is allowed at the start of a turn.
+ * [compact] (landscape) shrinks the logo so more of the page fits.
  */
 @Composable
 private fun StartPage(
@@ -255,6 +276,7 @@ private fun StartPage(
     onJoin: () -> Unit,
     onOffline: () -> Unit,
     onHowToPlay: () -> Unit,
+    compact: Boolean,
 ) {
     val enabled = state.isReady && !state.isBusy && !state.isConnecting
     Column(
@@ -265,7 +287,7 @@ private fun StartPage(
         Image(
             painter = painterResource(R.drawable.ic_launcher_foreground),
             contentDescription = "Grenade logo",
-            modifier = Modifier.size(200.dp),
+            modifier = Modifier.size(if (compact) 88.dp else 200.dp),
         )
         Text(
             text = "GRENADE",
@@ -354,12 +376,14 @@ private fun ChoiceRow(labels: List<String>, selected: Int, onSelect: (Int) -> Un
 
 /**
  * The room. In the lobby and during play the table and your hand fill the screen with no scrolling;
- * the actions live in the bottom bar. Round and game results are a scrolling list.
+ * the actions live in the bottom bar (portrait) or beside the table (landscape). Round and game results are a
+ * scrolling list.
  */
 @Composable
 private fun TableScreen(
     state: UiState,
     game: Game,
+    landscape: Boolean,
     onIntent: (GameIntent) -> Unit,
     onBack: () -> Unit,
     onHelp: () -> Unit,
@@ -387,33 +411,44 @@ private fun TableScreen(
         }
         LoadingBar(state)
         when (game.phase) {
-            Game.PHASE_LOBBY -> BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                PokerTable(
-                    game,
-                    modifier = Modifier.align(Alignment.Center),
-                    tableHeight = (maxHeight - 8.dp).coerceIn(MinTableHeight, TableHeight),
-                ) {
-                    Text("Waiting for players", color = Color.White.copy(alpha = 0.85f))
+            Game.PHASE_LOBBY -> if (landscape) {
+                LandscapeLobby(game, canAct, onIntent, Modifier.weight(1f))
+            } else {
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                    PokerTable(
+                        game,
+                        modifier = Modifier.align(Alignment.Center),
+                        tableHeight = (maxHeight - 8.dp).coerceIn(MinTableHeight, TableHeight),
+                    ) {
+                        Text("Waiting for players", color = Color.White.copy(alpha = 0.85f))
+                    }
                 }
             }
             // The table and your hand are one block, centered between the header and the buttons. On a tall screen
             // the block stays together in the middle instead of spreading apart; on a short one it fills the space
-            // and the table shrinks to fit.
-            Game.PHASE_PLAY -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                PokerPlayArea(
-                    state = state,
-                    game = game,
-                    canAct = canAct,
-                    onIntent = onIntent,
-                    modifier = Modifier.heightIn(max = PlayAreaMaxHeight),
-                )
+            // and the table shrinks to fit. In landscape the hand and buttons sit beside the table instead.
+            Game.PHASE_PLAY -> if (landscape) {
+                LandscapePlayArea(state, game, canAct, onIntent, Modifier.weight(1f))
+            } else {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    PokerPlayArea(
+                        state = state,
+                        game = game,
+                        canAct = canAct,
+                        onIntent = onIntent,
+                        modifier = Modifier.heightIn(max = PlayAreaMaxHeight),
+                    )
+                }
             }
-            else -> Column(
-                modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                PlayerList(game)
-                ResultsContent(game)
+            else -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                Column(
+                    modifier = Modifier.widthIn(max = ResultsMaxWidth).fillMaxWidth().fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    PlayerList(game)
+                    ResultsContent(game)
+                }
             }
         }
     }

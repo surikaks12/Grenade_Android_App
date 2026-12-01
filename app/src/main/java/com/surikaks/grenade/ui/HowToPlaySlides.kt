@@ -1,5 +1,6 @@
 package com.surikaks.grenade.ui
 
+import android.content.res.Configuration
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -157,11 +160,12 @@ private val Slides = listOf(
 
 /**
  * The how-to-play slides: a full-screen window you swipe left and right. The X in the title bar and the phone's
- * back button both close it.
+ * back button both close it. Held sideways, each slide puts the picture on the left and the text on the right.
  */
 @Composable
 fun HowToPlaySlides(onClose: () -> Unit) {
     val pagerState = androidx.compose.foundation.pager.rememberPagerState(pageCount = { Slides.size })
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     Dialog(
         onDismissRequest = onClose,
         properties = DialogProperties(
@@ -173,7 +177,12 @@ fun HowToPlaySlides(onClose: () -> Unit) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().systemBarsPadding()) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(
+                        start = 20.dp,
+                        end = 8.dp,
+                        top = if (landscape) 2.dp else 8.dp,
+                        bottom = if (landscape) 2.dp else 8.dp,
+                    ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("How to play", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
@@ -181,10 +190,10 @@ fun HowToPlaySlides(onClose: () -> Unit) {
                 }
                 HorizontalDivider()
                 HorizontalPager(state = pagerState, modifier = Modifier.weight(1f).fillMaxWidth()) { page ->
-                    SlidePage(Slides[page], page + 1, Slides.size)
+                    SlidePage(Slides[page], page + 1, Slides.size, landscape)
                 }
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = if (landscape) 6.dp else 14.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -203,7 +212,29 @@ fun HowToPlaySlides(onClose: () -> Unit) {
 }
 
 @Composable
-private fun SlidePage(slide: Slide, number: Int, total: Int) {
+private fun SlidePage(slide: Slide, number: Int, total: Int, landscape: Boolean) {
+    if (landscape) {
+        Row(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Box(
+                modifier = Modifier.weight(1.15f).fillMaxHeight().clip(RoundedCornerShape(20.dp)).background(
+                    Brush.radialGradient(listOf(SlideFeltLight, SlideFeltDark)),
+                ),
+                contentAlignment = Alignment.Center,
+            ) { slide.picture() }
+            Column(
+                modifier = Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text("$number / $total", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(slide.title, style = MaterialTheme.typography.headlineSmall)
+                Text(slide.body, style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+        return
+    }
     Column(
         modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -251,7 +282,7 @@ private fun Chip(text: String, color: Color = Color.White) {
 @Composable
 private fun Panel(title: String, accent: Color, lines: List<String>) {
     Column(
-        modifier = Modifier.width(140.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.28f))
+        modifier = Modifier.width(130.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.28f))
             .border(1.dp, accent.copy(alpha = 0.7f), RoundedCornerShape(12.dp)).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
