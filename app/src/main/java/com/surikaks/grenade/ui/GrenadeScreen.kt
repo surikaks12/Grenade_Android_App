@@ -87,8 +87,8 @@ private val PlayAreaMaxHeight = TableHeight + 158.dp
 /**
  * Root screen. Without a room it shows the start page, or the join page or offline page after tapping those buttons;
  * once a game snapshot arrives (online or offline) it shows the table, which fits the screen without scrolling, with the
- * actions pinned to the bottom. The settings button is on every page. The main page has a How to play button that opens
- * the swipeable slides; at the table the ? button opens the written rules.
+ * actions pinned to the bottom. The settings button is on every page. The main page has a How to play button, and the
+ * table has a ? button; both open the same swipeable slides.
  */
 @Composable
 fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
@@ -96,7 +96,6 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
     var showLeaveDialog by remember { mutableStateOf(false) }
     var showJoinPage by rememberSaveable { mutableStateOf(false) }
     var showOfflinePage by rememberSaveable { mutableStateOf(false) }
-    var showRules by rememberSaveable { mutableStateOf(false) }
     var showSlides by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var vibrationOn by remember { mutableStateOf(Haptics.isEnabled(context)) }
@@ -111,7 +110,7 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
         }
     }
     // The phone's back gesture: join or offline page -> start page, table -> confirm, then start page.
-    // (While the rules or slides are open, back closes them first.)
+    // (While the slides are open, back closes them first.)
     BackHandler(enabled = showJoinPage && game == null) { showJoinPage = false }
     BackHandler(enabled = showOfflinePage && game == null) { showOfflinePage = false }
     BackHandler(enabled = game != null) { showLeaveDialog = true }
@@ -167,7 +166,7 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
                     game = game,
                     onIntent = onIntent,
                     onBack = { showLeaveDialog = true },
-                    onHelp = { showRules = true },
+                    onHelp = { showSlides = true },
                     onSettings = { showSettings = true },
                 )
             }
@@ -175,7 +174,6 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
     }
 
     if (showSlides) HowToPlaySlides(onClose = { showSlides = false })
-    if (showRules) RulesOverlay(settings = game?.settings, onClose = { showRules = false })
     if (showSettings) {
         SettingsDialog(
             vibrationOn = vibrationOn,
