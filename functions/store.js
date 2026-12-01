@@ -85,16 +85,39 @@ function runAction(db, uid, data) {
   return gameAction(db, uid, data);
 }
 
-/** Delete rooms and views not updated since [cutoff] (ms since epoch). */
+/**
+ * Remove userRooms pointers that refer to any of [codes]. Each pointer is checked inside a transaction,
+ * so a player who has joined a different room in the meantime keeps their new pointer.
+ */
+async function deletePointersTo(db, codes) {
+  if (codes.size === 0) return 0;
+  const snap = await db.ref('userRooms').once('value');
+  const uids = [];
+  snap.forEach((child) => {
+    if (codes.has(child.val())) uids.push(child.key);
+  });
+  await Promise.all(uids.map((uid) => db.ref(`userRooms/${uid}`).transaction((cur) => (codes.has(cur) ? null : undefined))));
+  return uids.length;
+}
+
+/**
+ * Delete rooms and views not updated since [cutoff] (ms since epoch), plus the userRooms pointers
+ * that referred to them. Returns the number of rooms deleted.
+ */
 async function deleteStaleRooms(db, cutoff) {
   const snap = await db.ref('rooms').orderByChild('updated').endAt(cutoff).once('value');
   const updates = {};
+  const codes = new Set();
   snap.forEach((child) => {
+    codes.add(child.key);
     updates[`rooms/${child.key}`] = null;
     updates[`views/${child.key}`] = null;
   });
-  if (Object.keys(updates).length > 0) await db.ref().update(updates);
-  return Object.keys(updates).length / 2;
+  if (codes.size > 0) {
+    await db.ref().update(updates);
+    await deletePointersTo(db, codes);
+  }
+  return codes.size;
 }
 
 module.exports = { runAction, deleteStaleRooms };
