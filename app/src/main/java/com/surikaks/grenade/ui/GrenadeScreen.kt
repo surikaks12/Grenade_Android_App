@@ -11,12 +11,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -25,7 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -55,6 +54,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.surikaks.grenade.R
@@ -72,16 +72,12 @@ private val ErrorBannerColor = Color(0xFFC62828)
 private val ErrorBannerTextColor = Color.White
 
 // Playing-card appearance (results screen).
-private val CardWidth = 58.dp
-private val CardHeight = 84.dp
-private val CardCornerRadius = 8.dp
-private val SelectedCardLift = 10.dp
 private val CardFaceColor = Color(0xFFFAFAFA)
 private val CardInkBlack = Color(0xFF1B1B1F)
 private val CardInkRed = Color(0xFFC62828)
 private val CardEdgeColor = Color(0xFF9E9E9E)
 
-// The first pages and the results list are never wider than this, so on a wide screen they stay a column.
+// The first pages and the results are never wider than this, so on a wide screen they stay a column.
 // Held sideways the first pages use two columns, so they may be wider.
 private val PageMaxWidth = 480.dp
 private val LandscapePageMaxWidth = 760.dp
@@ -430,7 +426,7 @@ private fun ChoiceRow(labels: List<String>, selected: Int, onSelect: (Int) -> Un
 /**
  * The room. In the lobby and during play the table and your hand fill the screen with no scrolling;
  * the actions live in the bottom bar (portrait) or beside the table (landscape). Round and game results are a
- * scrolling list in portrait and a grid with no scrolling in landscape.
+ * compact layout that fits without scrolling in both orientations.
  */
 @Composable
 private fun TableScreen(
@@ -497,14 +493,7 @@ private fun TableScreen(
                 LandscapeResults(state, game, canAct, onIntent, Modifier.weight(1f))
             } else {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                    Column(
-                        modifier = Modifier.widthIn(max = ResultsMaxWidth).fillMaxWidth().fillMaxHeight()
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        PlayerList(game)
-                        ResultsContent(game)
-                    }
+                    PortraitResults(game, Modifier.fillMaxHeight())
                 }
             }
         }
@@ -558,92 +547,95 @@ private fun BottomBarSurface(content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
-/** Everyone's score and card count, used on the results screen. */
+/**
+ * Round or game results in portrait, laid out to fit without scrolling: the message and who declared at the top,
+ * then every player's revealed hand as small cards with their score change under it (one column for up to 4
+ * players, two columns for more). The Next round button is in the bottom bar. Scrolling stays only as a fallback
+ * for very short screens or very large text.
+ */
 @Composable
-private fun PlayerList(game: Game) {
-    game.players.forEach { player ->
-        ElevatedCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp)) {
-                val tags = buildString {
-                    if (player.id == game.myId) append(" (you)")
-                    if (player.id == game.hostId) append(" \u00b7 host")
-                }
-                Text(player.name + tags)
-                val status = if (player.isOut) "Eliminated" else "${player.count} cards"
-                Text("${player.score} pts \u00b7 $status")
-            }
-        }
-    }
-}
-
-/** Round or game result with every revealed hand and its score change. The Next round button is in the bottom bar. */
-@Composable
-private fun ResultsContent(game: Game) {
-    if (game.phase == Game.PHASE_FINISHED) {
-        val winner = game.players.find { it.id == game.winnerId }?.name ?: "Nobody"
-        Text("$winner wins the game!", style = MaterialTheme.typography.headlineSmall)
-    }
-    Text(game.message)
-    game.result?.let { result ->
-        Text("${result.declarer} declared ${result.total} \u00b7 ${if (result.wasCaught) "caught" else "successful"}")
-        result.hands.forEach { hand ->
-            Text("${hand.name} \u00b7 hand total ${hand.total}", style = MaterialTheme.typography.titleMedium)
-            CardRow(hand.hand)
-            val score = hand.scoring
-            val halved = if (score.wasHalved) " \u2192 halved" else ""
-            val eliminated = if (score.isOut) " \u00b7 ELIMINATED" else ""
-            Text("${score.before} + ${score.added}$halved = ${score.after}$eliminated")
-        }
-    }
-}
-
-/** Cards laid out left to right that wrap onto new lines instead of scrolling sideways. */
-@Composable
-private fun CardRow(
-    cards: List<Card>,
-    selectedIds: Set<String> = emptySet(),
-    enabled: Boolean = false,
-    onClick: (String) -> Unit = {},
-) {
-    if (cards.isEmpty()) {
-        Text("No cards", style = MaterialTheme.typography.bodySmall)
-        return
-    }
-    FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(top = SelectedCardLift),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+private fun PortraitResults(game: Game, modifier: Modifier = Modifier) {
+    val result = game.result
+    val columns = if (game.players.size <= 4) 1 else 2
+    val cardWidth = if (columns == 1) 36.dp else 24.dp
+    Column(
+        modifier = modifier.widthIn(max = ResultsMaxWidth).fillMaxWidth().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        cards.forEach { card ->
-            key(card.id) {
-                PlayingCard(card, isSelected = card.id in selectedIds, enabled = enabled) { onClick(card.id) }
+        Column(Modifier.fillMaxWidth()) {
+            if (game.phase == Game.PHASE_FINISHED) {
+                val winner = game.players.find { it.id == game.winnerId }?.name ?: "Nobody"
+                Text("$winner wins the game!", style = MaterialTheme.typography.headlineSmall)
+            }
+            Text(game.message, style = MaterialTheme.typography.bodyMedium)
+            if (result != null) {
+                Text(
+                    "${result.declarer} declared ${result.total} \u00b7 ${if (result.wasCaught) "caught" else "successful"}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+        if (result != null) {
+            result.hands.chunked(columns).forEach { rowHands ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    rowHands.forEach { hand ->
+                        val score = hand.scoring
+                        val halved = if (score.wasHalved) " \u2192 halved" else ""
+                        val eliminated = if (score.isOut) " \u00b7 OUT" else ""
+                        ResultHandCell(
+                            header = "${hand.name} \u00b7 total ${hand.total}",
+                            cards = hand.hand,
+                            cardWidth = cardWidth,
+                            footer = "${score.before} + ${score.added}$halved = ${score.after}$eliminated",
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    repeat(columns - rowHands.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        } else {
+            game.players.forEach { player ->
+                Text("${player.name} \u00b7 ${player.score} pts", style = MaterialTheme.typography.bodyLarge)
             }
         }
     }
 }
 
-/** One playing card: white face, rank and suit in the corner, a large suit symbol in the middle. */
+/** One player's revealed hand and score change on the portrait results screen. */
 @Composable
-private fun PlayingCard(card: Card, isSelected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun ResultHandCell(header: String, cards: List<Card>, cardWidth: Dp, footer: String, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(header, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            cards.forEach { card ->
+                key(card.id) { ResultCard(card, cardWidth) }
+            }
+        }
+        Text(footer, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** A small playing card: white face, rank in the corner, a large suit symbol in the middle. */
+@Composable
+private fun ResultCard(card: Card, width: Dp) {
     val ink = if (card.isRed()) CardInkRed else CardInkBlack
     Surface(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.size(CardWidth, CardHeight).offset(y = if (isSelected) -SelectedCardLift else 0.dp),
-        shape = RoundedCornerShape(CardCornerRadius),
+        modifier = Modifier.size(width, width * 1.45f),
+        shape = RoundedCornerShape(5.dp),
         color = CardFaceColor,
-        border = BorderStroke(
-            width = if (isSelected) 3.dp else 1.dp,
-            color = if (isSelected) MaterialTheme.colorScheme.primary else CardEdgeColor,
-        ),
-        shadowElevation = if (isSelected) 8.dp else 2.dp,
+        border = BorderStroke(1.dp, CardEdgeColor),
+        shadowElevation = 2.dp,
     ) {
-        Box(Modifier.fillMaxSize().padding(5.dp)) {
-            Column(Modifier.align(Alignment.TopStart), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(card.rankText(), color = ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                Text(card.suit, color = ink, fontSize = 14.sp)
-            }
-            Text(card.suit, color = ink, fontSize = 30.sp, modifier = Modifier.align(Alignment.Center))
+        Box(Modifier.fillMaxSize().padding(2.dp)) {
+            Text(
+                card.rankText(),
+                color = ink,
+                fontSize = (width.value * 0.3f).sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.TopStart),
+            )
+            Text(card.suit, color = ink, fontSize = (width.value * 0.5f).sp, modifier = Modifier.align(Alignment.Center))
         }
     }
 }
