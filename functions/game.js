@@ -48,8 +48,8 @@ const isConsecutive = (ranks) => {
 };
 
 /**
- * Is this selection a legal play? A single card, a pair/trips/quads, or a same-suit
- * run of at least three. Aces are low or high; there is no wraparound (K-A-2 is invalid).
+ * Is this selection a legal play? A single card, a pair/trips/quads, or a same-suit run of at
+ * least three. Aces are low or high; there is no wraparound (K-A-2 is invalid).
  */
 function valid(cards) {
   if (cards.length === 0) return false;
@@ -65,7 +65,8 @@ function valid(cards) {
 /**
  * Start a new round for all surviving players, or finish the game if one or none remain.
  * The winner of the previous round (room.roundWinner) goes first; before any round has
- * been played the first surviving player starts.
+ * been played the first surviving player starts. The previous round's result is cleared,
+ * since it is no longer shown and would otherwise be downloaded with the room on every move.
  */
 function round(room) {
   const active = room.players.filter((p) => !p.out);
@@ -79,6 +80,7 @@ function round(room) {
   room.discard = [];
   room.pending = [];
   room.lastDraw = null;
+  room.result = null;
   for (const p of room.players) {
     p.hand = p.out ? [] : room.deck.splice(0, HAND_SIZE);
     p.turnsStarted = 0;
