@@ -4,7 +4,7 @@ Native Android client (Kotlin, Jetpack Compose, MVI) for the Grenade card game. 
 
 ## Status
 
-The online backend (Cloud Functions and database rules) is deployed to the Firebase project `grenade-4d3b1`, and the card rules engine has 34 Node unit tests (`functions/test`). The newest app features were added after that last full check: offline play against the computer, the swipeable How to play slides, the settings dialog with vibration, and the centered table layout. Build the app and test them on a real device before relying on them, and test a full online game with two or more phones before any store submission (see the checklist below).
+The online backend (Cloud Functions and database rules) is deployed to the Firebase project `grenade-4d3b1`, and the card rules engine has Node unit tests (`functions/test`; run `npm test` in `functions` for the current count). Several changes were made after the last full check and have not all been tested on a device: offline play against the computer, the swipeable How to play slides (also opened by the table's ? button), the settings dialog with vibration, the centered table layout, the caught-declaration scoring rule below, and the smaller database storage format. Build the app and test them on a real device before relying on them, and test a full online game with two or more phones before any store submission (see the checklist below). After changing anything in `functions/`, run `firebase deploy --only functions` so online games use it.
 
 ## How it works
 
@@ -18,6 +18,17 @@ Phone --callable function `action`--> Cloud Function (rules, shuffle, scoring)
 - `functions/store.js`, `functions/index.js`: Realtime Database persistence, the callable `action` function and the scheduled cleanup.
 - `database.rules.json`: clients can read only their own view and cannot write anything.
 - `app/`: MVI client. `GameIntent` goes to `GameViewModel`, then the repository (online) or the offline engine, and a reducer turns the resulting snapshot into `UiState`.
+
+### Scoring rules
+
+A player may declare from their third turn of a round. The declaration is **caught** if any opponent has a total equal to or lower than the declarer's.
+
+- **Caught:** the declarer adds their own total plus the highest total among the other players. Every opponent with a higher total than the declarer adds their own total. Opponents with an equal or lower total add nothing (a tie counts as no points). This applies whatever the room's score-others option is.
+- **Successful:** the declarer adds nothing. Opponents add their hand totals if the score-others option is on (the default).
+- **Afterwards:** a positive score that is an exact multiple of 50 is halved once, and a score above 200 eliminates the player. The last player left wins.
+- **Next round:** the winner of the round starts it. If the declaration was caught, the opponent with the lowest hand wins; ties go to the first player after the declarer.
+
+The rules live in `functions/game.js` (online) and `offline/OfflineGame.kt` (offline); the written rules are in `ui/HowToPlaySection.kt` and `ui/HowToPlaySlides.kt`. Change them together.
 
 ### Offline play
 
@@ -37,10 +48,12 @@ The thresholds are constants at the top of `BotBrain.kt`. An offline game cannot
 - **First page:** the game logo, a name box, then **Create new room** and **Join or resume** side by side, a **Play offline vs computer** button, and a **How to play** button. The settings gear is in the top right.
 - **Join page:** opens from Join or resume. Enter the six-character room code (pre-filled with your last room) and tap **Join or resume**. **Back** returns to the first page.
 - **Offline page:** opens from Play offline. Choose your name, 1, 2 or 3 computer opponents, and Easy, Medium or Hard, then tap **Start game**.
-- **How to play slides:** a full-screen set of 7 illustrated slides you swipe left and right (goal, play cards, draw, declare, safe or caught, scoring, next round). The X or the phone's back button closes it. (`ui/HowToPlaySlides.kt`)
-- **Table:** lobby, play, results and game-over screens. During play the table and your fanned hand are one block, centered vertically between the header and the buttons; on short screens the table shrinks to fit. The header has the back arrow, the room or offline label, an **Invite** button (online only), the settings gear and a **?** button that opens the written rules. The back arrow or the phone's back gesture asks for confirmation: online, your seat stays in the room (use Join or resume with the same code to return); offline, the game ends.
+- **How to play slides:** a full-screen set of 7 illustrated slides you swipe left and right (goal, play cards, draw, declare, safe or caught, scoring, next round). The X or the phone's back button closes it. The **How to play** button on the first page and the **?** button at the table both open these same slides. (`ui/HowToPlaySlides.kt`)
+- **Table:** lobby, play, results and game-over screens. During play the table and your fanned hand are one block, centered vertically between the header and the buttons; on short screens the table shrinks to fit. The header has the back arrow, the room or offline label, an **Invite** button (online only), the settings gear and a **?** button that opens the slides. The back arrow or the phone's back gesture asks for confirmation: online, your seat stays in the room (use Join or resume with the same code to return); offline, the game ends.
 - **Settings:** the gear is on every screen. It opens a dialog with a **Vibration** switch, which is on by default and saved on the phone. When on, a rejected move at the table makes the phone buzz twice. (`ui/SettingsDialog.kt`, `ui/Haptics.kt`)
 - **Errors:** invalid moves and connection problems appear as a red message pinned to the bottom of the screen, stay visible while you scroll, and disappear after a few seconds.
+
+The older written-rules overlay (`RulesOverlay` in `ui/HowToPlaySection.kt`) is no longer shown anywhere and can be deleted.
 
 ### Room options
 
@@ -64,6 +77,18 @@ firebase deploy --only functions,database
 ```
 
 Offline play and all screen changes need only a new app build, not a backend deploy.
+
+## Data and running costs
+
+Every move runs the `action` function, which reads the whole room, applies the move and writes each player's view. To keep downloads small:
+
+- The saved room at `rooms/{code}/state` stores each card as its short id (for example the five of spades) instead of a full card object. `functions/store.js` expands it after loading and compacts it before saving (`compact` and `expand`); rooms saved in the older format still load.
+- A player's view contains the last round's result only while the results or game-over screen is showing, and the saved room clears it when the next round starts.
+- The scheduled cleanup deletes rooms and views that have had no move for 2 hours, and also the `userRooms/{uid}` pointers that referred to those rooms. Pointers left over from before this change are not removed automatically; delete them in the console if you like (it is safe when their rooms are gone).
+
+Measured on a 2-player test, a move downloads about 3.4 KB. Rough monthly estimates, assuming each daily user plays 2 games a day at 4-player tables (about 77 backend calls and 0.45 MB of downloads per user per day) and Firebase's published Blaze prices: free up to about 800 daily users, about $170 at 10,000, about $1,900 at 100,000 and about $19,000 at 1 million. Check the Usage and billing page after a few real games; these are estimates, not guarantees.
+
+Limits to plan for at large scale: one Realtime Database handles roughly 1,000 writes per second and 200,000 simultaneous connections, so very large audiences would need rooms spread across several databases; and `maxInstances` is 20 in `functions/index.js`, which should be raised before a big launch.
 
 ## Add your Firebase config (required before building)
 
@@ -111,14 +136,14 @@ Then run `./gradlew bundleRelease`. Release builds enable R8 shrinking.
 - Privacy policy URL and Data safety form (player names and an anonymous account id are sent to Firebase when playing online).
 - Check Google Play's current target API requirement.
 - App Check and API key restrictions (above).
-- Real-device tests: create/join, reconnect, rotation, offline mode against each difficulty with 1 to 3 computers, vibration on and off, the How to play slides, airplane mode, small and tall screens (the table and hand block, the two first-page buttons side by side, the card fan on the splash), TalkBack.
+- Real-device tests: create/join, reconnect, rotation, a full online round that ends in a declaration (check the results screen and the scores, including a caught declaration with three players), offline mode against each difficulty with 1 to 3 computers, vibration on and off, the How to play slides from both the first page and the table's ? button, airplane mode, small and tall screens (the table and hand block, the two first-page buttons side by side, the card fan on the splash), TalkBack.
 - Choose a license; none is included.
 
 ## Known limitations
 
 - Online, all players show as online; there is no presence tracking, and a game waits for a player who left.
 - Two online moves landing at the same instant could briefly show a stale table until the next move.
-- Online rooms are deleted after 2 hours without activity. A scheduled function checks every 30 minutes, so a room is removed between 2 and 2.5 hours after its last move, along with the players' private views.
+- Online rooms are deleted after 2 hours without activity. A scheduled function checks every 30 minutes, so a room is removed between 2 and 2.5 hours after its last move, along with the players' private views and the room pointers of its players.
 - Offline games cannot be resumed and use only the default room options.
 - The table is at most 316 dp tall (`TableHeight` in `ui/PokerTable.kt`), so on very tall screens there is empty space around the table and hand block.
 - No push notifications or background play; foreground only.
