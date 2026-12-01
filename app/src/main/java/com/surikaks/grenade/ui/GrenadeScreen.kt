@@ -81,8 +81,10 @@ private val CardInkBlack = Color(0xFF1B1B1F)
 private val CardInkRed = Color(0xFFC62828)
 private val CardEdgeColor = Color(0xFF9E9E9E)
 
-// The first pages and the results list are never wider than this, so on a wide (landscape) screen they stay a column.
+// The first pages and the results list are never wider than this, so on a wide screen they stay a column.
+// Held sideways the first pages use two columns, so they may be wider.
 private val PageMaxWidth = 480.dp
+private val LandscapePageMaxWidth = 760.dp
 private val ResultsMaxWidth = 560.dp
 
 /**
@@ -96,8 +98,9 @@ private val PlayAreaMaxHeight = TableHeight + 158.dp
  * Root screen. Without a room it shows the start page, or the join page or offline page after tapping those buttons;
  * once a game snapshot arrives (online or offline) it shows the table, which fits the screen without scrolling, with the
  * actions pinned to the bottom. The settings button is on every page. The main page has a How to play button, and the
- * table has a ? button; both open the same swipeable slides. Held sideways, the first pages become a centered column
- * and the table screens use the landscape layout in LandscapeTable.kt (table on the left, hand and buttons on the right).
+ * table has a ? button; both open the same swipeable slides. Held sideways, the first pages use two columns and the
+ * table screens use the landscape layout in LandscapeTable.kt (table on the left, hand and buttons on the right,
+ * results as a grid), so nothing needs scrolling.
  */
 @Composable
 fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
@@ -138,9 +141,6 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
         }
     }
 
-    // In landscape the lobby and play screens carry their own buttons beside the table, so there is no bottom bar.
-    val showBottomBar = game != null && !(landscape && (game.phase == Game.PHASE_PLAY || game.phase == Game.PHASE_LOBBY))
-
     Scaffold(
         snackbarHost = {
             SnackbarHost(snackbarHostState) { data ->
@@ -151,28 +151,33 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
                 )
             }
         },
-        bottomBar = { if (game != null && showBottomBar) GameBottomBar(state, game, onIntent) },
+        // In landscape every table screen carries its own buttons (beside the table, or in the results header),
+        // so there is no bottom bar and nothing is lost to it.
+        bottomBar = { if (game != null && !landscape) GameBottomBar(state, game, onIntent) },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             if (game == null) {
                 Box(
                     modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                    contentAlignment = Alignment.TopCenter,
+                    contentAlignment = if (landscape) Alignment.Center else Alignment.TopCenter,
                 ) {
                     Column(
-                        modifier = Modifier.widthIn(max = PageMaxWidth).fillMaxWidth().padding(20.dp),
+                        modifier = Modifier
+                            .widthIn(max = if (landscape) LandscapePageMaxWidth else PageMaxWidth)
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = if (landscape) 8.dp else 20.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         when {
-                            showJoinPage -> JoinPage(state, onIntent, onBack = { showJoinPage = false })
-                            showOfflinePage -> OfflinePage(state, onIntent, onBack = { showOfflinePage = false })
+                            showJoinPage -> JoinPage(state, onIntent, landscape, onBack = { showJoinPage = false })
+                            showOfflinePage -> OfflinePage(state, onIntent, landscape, onBack = { showOfflinePage = false })
                             else -> StartPage(
                                 state = state,
                                 onIntent = onIntent,
                                 onJoin = { showJoinPage = true },
                                 onOffline = { showOfflinePage = true },
                                 onHowToPlay = { showSlides = true },
-                                compact = landscape,
+                                landscape = landscape,
                             )
                         }
                         LoadingBar(state)
@@ -264,10 +269,37 @@ private fun LoadingBar(state: UiState) {
 }
 
 /**
+ * A page laid out as one column, or in landscape as two side-by-side columns (so it fits without scrolling).
+ * [left] comes first (titles and explanations), [right] holds the controls.
+ */
+@Composable
+private fun PageLayout(
+    landscape: Boolean,
+    left: @Composable ColumnScope.() -> Unit,
+    right: @Composable ColumnScope.() -> Unit,
+) {
+    if (landscape) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) { left() }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) { right() }
+        }
+    } else {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            left()
+            right()
+        }
+    }
+}
+
+/**
  * First page: the game logo, the name box, Create new room and Join or resume side by side, a Play offline button
  * for a game against the computer, and a How to play button that opens the slides. New rooms use the defaults:
  * opponents score their hands on a successful declaration, and declaring is allowed at the start of a turn.
- * [compact] (landscape) shrinks the logo so more of the page fits.
+ * In landscape the logo is on the left and the controls on the right.
  */
 @Composable
 private fun StartPage(
@@ -276,88 +308,109 @@ private fun StartPage(
     onJoin: () -> Unit,
     onOffline: () -> Unit,
     onHowToPlay: () -> Unit,
-    compact: Boolean,
+    landscape: Boolean,
 ) {
     val enabled = state.isReady && !state.isBusy && !state.isConnecting
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Image(
-            painter = painterResource(R.drawable.ic_launcher_foreground),
-            contentDescription = "Grenade logo",
-            modifier = Modifier.size(if (compact) 88.dp else 200.dp),
-        )
-        Text(
-            text = "GRENADE",
-            style = MaterialTheme.typography.headlineLarge,
-            fontWeight = FontWeight.Black,
-            letterSpacing = 6.sp,
-        )
-    }
-    OutlinedTextField(
-        value = state.name, onValueChange = { onIntent(GameIntent.ChangeName(it)) },
-        label = { Text("Your name") }, singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth(),
+    PageLayout(
+        landscape = landscape,
+        left = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.ic_launcher_foreground),
+                    contentDescription = "Grenade logo",
+                    modifier = Modifier.size(if (landscape) 130.dp else 200.dp),
+                )
+                Text(
+                    text = "GRENADE",
+                    style = MaterialTheme.typography.headlineLarge,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 6.sp,
+                )
+            }
+        },
+        right = {
+            OutlinedTextField(
+                value = state.name, onValueChange = { onIntent(GameIntent.ChangeName(it)) },
+                label = { Text("Your name") }, singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth(),
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(
+                    onClick = { onIntent(GameIntent.EnterRoom(create = true)) },
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f),
+                ) { Text("Create new room", textAlign = TextAlign.Center) }
+                Button(
+                    onClick = onJoin,
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f),
+                ) { Text("Join or resume", textAlign = TextAlign.Center) }
+            }
+            Button(onClick = onOffline, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+                Text("Play offline vs computer")
+            }
+            OutlinedButton(onClick = onHowToPlay, modifier = Modifier.fillMaxWidth()) { Text("How to play") }
+        },
     )
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Button(
-            onClick = { onIntent(GameIntent.EnterRoom(create = true)) },
-            enabled = enabled,
-            modifier = Modifier.weight(1f),
-        ) { Text("Create new room", textAlign = TextAlign.Center) }
-        Button(
-            onClick = onJoin,
-            enabled = enabled,
-            modifier = Modifier.weight(1f),
-        ) { Text("Join or resume", textAlign = TextAlign.Center) }
-    }
-    Button(onClick = onOffline, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
-        Text("Play offline vs computer")
-    }
-    OutlinedButton(onClick = onHowToPlay, modifier = Modifier.fillMaxWidth()) { Text("How to play") }
 }
 
 /** Second page: asks for the room code, then joins or resumes that room. */
 @Composable
-private fun JoinPage(state: UiState, onIntent: (GameIntent) -> Unit, onBack: () -> Unit) {
+private fun JoinPage(state: UiState, onIntent: (GameIntent) -> Unit, landscape: Boolean, onBack: () -> Unit) {
     val enabled = state.isReady && !state.isBusy && !state.isConnecting
-    TextButton(onBack, enabled = !state.isBusy) { Text("\u2190 Back") }
-    Text("Join or resume a room", style = MaterialTheme.typography.headlineSmall)
-    Text("Enter the six-character room code. Rejoining with the same code on this device resumes your seat.")
-    OutlinedTextField(
-        value = state.code, onValueChange = { onIntent(GameIntent.ChangeCode(it)) },
-        label = { Text("Room code") }, singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth(),
+    PageLayout(
+        landscape = landscape,
+        left = {
+            TextButton(onBack, enabled = !state.isBusy) { Text("\u2190 Back") }
+            Text("Join or resume a room", style = MaterialTheme.typography.headlineSmall)
+            Text("Enter the six-character room code. Rejoining with the same code on this device resumes your seat.")
+        },
+        right = {
+            OutlinedTextField(
+                value = state.code, onValueChange = { onIntent(GameIntent.ChangeCode(it)) },
+                label = { Text("Room code") }, singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth(),
+            )
+            Button({ onIntent(GameIntent.EnterRoom(create = false)) }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+                Text("Join or resume")
+            }
+        },
     )
-    Button({ onIntent(GameIntent.EnterRoom(create = false)) }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
-        Text("Join or resume")
-    }
 }
 
 /** Offline page: choose how many computer players (1 to 3) and how good they are, then start. */
 @Composable
-private fun OfflinePage(state: UiState, onIntent: (GameIntent) -> Unit, onBack: () -> Unit) {
+private fun OfflinePage(state: UiState, onIntent: (GameIntent) -> Unit, landscape: Boolean, onBack: () -> Unit) {
     var opponents by rememberSaveable { mutableStateOf(1) }
     var difficultyName by rememberSaveable { mutableStateOf(Difficulty.MEDIUM.name) }
     val difficulties = Difficulty.values()
     val difficulty = Difficulty.valueOf(difficultyName)
-    TextButton(onBack) { Text("\u2190 Back") }
-    Text("Play offline", style = MaterialTheme.typography.headlineSmall)
-    Text("Play against the computer on this phone. No internet or room code needed.")
-    OutlinedTextField(
-        value = state.name, onValueChange = { onIntent(GameIntent.ChangeName(it)) },
-        label = { Text("Your name") }, singleLine = true, enabled = state.isReady, modifier = Modifier.fillMaxWidth(),
+    PageLayout(
+        landscape = landscape,
+        left = {
+            TextButton(onBack) { Text("\u2190 Back") }
+            Text("Play offline", style = MaterialTheme.typography.headlineSmall)
+            Text("Play against the computer on this phone. No internet or room code needed.")
+            OutlinedTextField(
+                value = state.name, onValueChange = { onIntent(GameIntent.ChangeName(it)) },
+                label = { Text("Your name") }, singleLine = true, enabled = state.isReady, modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        right = {
+            Text("Computer opponents", style = MaterialTheme.typography.titleSmall)
+            ChoiceRow(listOf("1", "2", "3"), selected = opponents - 1) { opponents = it + 1 }
+            Text("Difficulty", style = MaterialTheme.typography.titleSmall)
+            ChoiceRow(difficulties.map { it.label }, selected = difficulty.ordinal) { difficultyName = difficulties[it].name }
+            Text(difficulty.description, style = MaterialTheme.typography.bodySmall)
+            Button(
+                onClick = { onIntent(GameIntent.StartOffline(opponents, difficulty)) },
+                enabled = state.isReady,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Start game") }
+        },
     )
-    Text("Computer opponents", style = MaterialTheme.typography.titleSmall)
-    ChoiceRow(listOf("1", "2", "3"), selected = opponents - 1) { opponents = it + 1 }
-    Text("Difficulty", style = MaterialTheme.typography.titleSmall)
-    ChoiceRow(difficulties.map { it.label }, selected = difficulty.ordinal) { difficultyName = difficulties[it].name }
-    Text(difficulty.description, style = MaterialTheme.typography.bodySmall)
-    Button(
-        onClick = { onIntent(GameIntent.StartOffline(opponents, difficulty)) },
-        enabled = state.isReady,
-        modifier = Modifier.fillMaxWidth(),
-    ) { Text("Start game") }
 }
 
 /** A row of equal-width buttons where the chosen one is filled in. */
@@ -377,7 +430,7 @@ private fun ChoiceRow(labels: List<String>, selected: Int, onSelect: (Int) -> Un
 /**
  * The room. In the lobby and during play the table and your hand fill the screen with no scrolling;
  * the actions live in the bottom bar (portrait) or beside the table (landscape). Round and game results are a
- * scrolling list.
+ * scrolling list in portrait and a grid with no scrolling in landscape.
  */
 @Composable
 private fun TableScreen(
@@ -440,21 +493,25 @@ private fun TableScreen(
                     )
                 }
             }
-            else -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                Column(
-                    modifier = Modifier.widthIn(max = ResultsMaxWidth).fillMaxWidth().fillMaxHeight()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    PlayerList(game)
-                    ResultsContent(game)
+            else -> if (landscape) {
+                LandscapeResults(state, game, canAct, onIntent, Modifier.weight(1f))
+            } else {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                    Column(
+                        modifier = Modifier.widthIn(max = ResultsMaxWidth).fillMaxWidth().fillMaxHeight()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        PlayerList(game)
+                        ResultsContent(game)
+                    }
                 }
             }
         }
     }
 }
 
-/** The actions for the current phase, pinned to the bottom of the screen. */
+/** The actions for the current phase, pinned to the bottom of the screen (portrait only). */
 @Composable
 private fun GameBottomBar(state: UiState, game: Game, onIntent: (GameIntent) -> Unit) {
     val canAct = state.isConnected && !state.isBusy

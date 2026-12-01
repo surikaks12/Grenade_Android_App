@@ -160,7 +160,8 @@ private val Slides = listOf(
 
 /**
  * The how-to-play slides: a full-screen window you swipe left and right. The X in the title bar and the phone's
- * back button both close it. Held sideways, each slide puts the picture on the left and the text on the right.
+ * back button both close it. Held sideways, each slide puts the picture on the left and the text on the right,
+ * with smaller text so the longest slide fits without scrolling.
  */
 @Composable
 fun HowToPlaySlides(onClose: () -> Unit) {
@@ -214,23 +215,26 @@ fun HowToPlaySlides(onClose: () -> Unit) {
 @Composable
 private fun SlidePage(slide: Slide, number: Int, total: Int, landscape: Boolean) {
     if (landscape) {
+        val wide = LocalConfiguration.current.screenWidthDp >= 840
         Row(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 6.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Box(
-                modifier = Modifier.weight(1.15f).fillMaxHeight().clip(RoundedCornerShape(20.dp)).background(
+                modifier = Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(20.dp)).background(
                     Brush.radialGradient(listOf(SlideFeltLight, SlideFeltDark)),
                 ),
                 contentAlignment = Alignment.Center,
             ) { slide.picture() }
             Column(
                 modifier = Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text("$number / $total", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(slide.title, style = MaterialTheme.typography.headlineSmall)
-                Text(slide.body, style = MaterialTheme.typography.bodyLarge)
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(slide.title, style = MaterialTheme.typography.titleLarge)
+                    Text("$number / $total", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text(slide.body, style = if (wide) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall)
             }
         }
         return
