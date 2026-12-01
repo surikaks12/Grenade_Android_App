@@ -65,12 +65,18 @@ private val LsSelectedLift = 8.dp
 /** The table is a bit over half the width, never wider than a normal oval and never narrower than its seats need. */
 private fun landscapeTableWidth(available: Dp): Dp = (available * 0.56f).coerceIn(340.dp, 460.dp)
 
+/** The table height for the space available: the full height, but never shorter than the seats need. */
+private fun landscapeTableHeight(available: Dp): Dp = (available - 4.dp).coerceIn(LsMinTableHeight, TableHeight)
+
 /** The lobby in landscape: the table on the left, the waiting message and the Start button on the right. */
 @Composable
 fun LandscapeLobby(game: Game, canAct: Boolean, onIntent: (GameIntent) -> Unit, modifier: Modifier = Modifier) {
     val isHost = game.myId == game.hostId
     val canStart = canAct && isHost && game.players.size >= 2
     BoxWithConstraints(modifier.fillMaxWidth()) {
+        // Read the size here: inside the Row below, the Row's own scope hides this box's maxWidth and maxHeight.
+        val tableWidth = landscapeTableWidth(maxWidth)
+        val tableHeight = landscapeTableHeight(maxHeight)
         Row(
             modifier = Modifier.fillMaxSize(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -78,8 +84,8 @@ fun LandscapeLobby(game: Game, canAct: Boolean, onIntent: (GameIntent) -> Unit, 
         ) {
             PokerTable(
                 game,
-                modifier = Modifier.width(landscapeTableWidth(maxWidth)),
-                tableHeight = (maxHeight - 4.dp).coerceIn(LsMinTableHeight, TableHeight),
+                modifier = Modifier.width(tableWidth),
+                tableHeight = tableHeight,
             ) {
                 Text("Waiting for players", color = Color.White.copy(alpha = 0.85f))
             }
@@ -118,6 +124,9 @@ fun LandscapePlayArea(
         else -> "declare or end turn"
     }
     BoxWithConstraints(modifier.fillMaxWidth()) {
+        // Read the size here: inside the Row below, the Row's own scope hides this box's maxWidth and maxHeight.
+        val tableWidth = landscapeTableWidth(maxWidth)
+        val tableHeight = landscapeTableHeight(maxHeight)
         Row(
             modifier = Modifier.fillMaxSize(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -125,8 +134,8 @@ fun LandscapePlayArea(
         ) {
             PokerTable(
                 game,
-                modifier = Modifier.width(landscapeTableWidth(maxWidth)),
-                tableHeight = (maxHeight - 4.dp).coerceIn(LsMinTableHeight, TableHeight),
+                modifier = Modifier.width(tableWidth),
+                tableHeight = tableHeight,
             ) {
                 LsTableCenter(
                     game = game,
