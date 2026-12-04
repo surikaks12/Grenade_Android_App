@@ -171,7 +171,7 @@ private val Slides = listOf(
  * so the pager asks the system to leave its edges alone, and back goes to the previous slide instead of closing
  * (it closes only from the first slide). The stretch effect when you swipe past the first or last slide is turned off.
  * Held sideways, each slide puts the picture on the left and the text on the right, centered up and down, with
- * smaller text so the longest slide fits without scrolling.
+ * smaller text so the longest slide fits without scrolling. The dots at the bottom show where you are.
  */
 @Composable
 fun HowToPlaySlides(onClose: () -> Unit) {
@@ -215,7 +215,7 @@ fun HowToPlaySlides(onClose: () -> Unit) {
                         state = pagerState,
                         modifier = Modifier.weight(1f).fillMaxWidth().systemGestureExclusion(),
                     ) { page ->
-                        SlidePage(Slides[page], page + 1, Slides.size, landscape)
+                        SlidePage(Slides[page], landscape)
                     }
                 }
                 Row(
@@ -238,7 +238,7 @@ fun HowToPlaySlides(onClose: () -> Unit) {
 }
 
 @Composable
-private fun SlidePage(slide: Slide, number: Int, total: Int, landscape: Boolean) {
+private fun SlidePage(slide: Slide, landscape: Boolean) {
     if (landscape) {
         val wide = LocalConfiguration.current.screenWidthDp >= 840
         Row(
@@ -261,10 +261,7 @@ private fun SlidePage(slide: Slide, number: Int, total: Int, landscape: Boolean)
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(slide.title, style = MaterialTheme.typography.titleLarge)
-                        Text("$number / $total", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    Text(slide.title, style = MaterialTheme.typography.titleLarge)
                     Text(slide.body, style = if (wide) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall)
                 }
             }
@@ -281,7 +278,6 @@ private fun SlidePage(slide: Slide, number: Int, total: Int, landscape: Boolean)
             ),
             contentAlignment = Alignment.Center,
         ) { slide.picture() }
-        Text("$number / $total", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(slide.title, style = MaterialTheme.typography.headlineSmall)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
             Text(slide.body, style = MaterialTheme.typography.bodyLarge)
