@@ -8,6 +8,8 @@ import com.surikaks.grenade.domain.RevealedHand
 import com.surikaks.grenade.domain.RoundResult
 import com.surikaks.grenade.domain.ScoreChange
 import com.surikaks.grenade.domain.Settings
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlin.random.Random
 
 /** A move the rules do not allow. The message is safe to show to the player. */
@@ -19,6 +21,14 @@ enum class Difficulty(val label: String, val description: String) {
     MEDIUM("Medium", "Plays its highest-scoring group, takes low cards, and declares on a low total."),
     HARD("Hard", "Tracks the cards it has seen, declares early when it thinks your total is higher, and later only on a very low total."),
 }
+
+/** What the offline page shows about a saved game: enough to recognise it and decide whether to resume. */
+data class SavedOfflineSummary(
+    val opponents: Int,
+    val difficulty: Difficulty,
+    val round: Int,
+    val playerName: String,
+)
 
 const val OFFLINE_CODE = "OFFLINE"
 const val HUMAN_ID = "me"
@@ -64,6 +74,18 @@ internal fun isLegalPlay(cards: List<Card>): Boolean {
     return isConsecutive(low) || isConsecutive(high)
 }
 
+private fun Card.toJson(): JSONObject = JSONObject().put("id", id).put("suit", suit).put("rank", rank)
+
+private fun JSONObject.toCard(): Card = Card(getString("id"), getString("suit"), getInt("rank"))
+
+private fun List<Card>.toJsonArray(): JSONArray {
+    val array = JSONArray()
+    for (card in this) array.put(card.toJson())
+    return array
+}
+
+private fun JSONArray.toCards(): MutableList<Card> = MutableList(length()) { index -> getJSONObject(index).toCard() }
+
 private class Seat(val id: String, val name: String, val isBot: Boolean) {
     var score = 0
     var isOut = false
@@ -75,12 +97,15 @@ private class Seat(val id: String, val name: String, val isBot: Boolean) {
  * A complete Grenade game that runs on the phone: the same rules as the online referee in functions/game.js,
  * with the player at seat "me" and 1 to 3 computer players. Room options are the defaults (opponents score their
  * hands after a successful declaration, and declaring is allowed at the start of a turn).
+ *
+ * The whole game can be saved with [toJson] and brought back with [fromJson], so an offline game can be resumed.
  */
 class OfflineGame(
     humanName: String,
     botCount: Int,
     val difficulty: Difficulty,
     private val random: Random = Random.Default,
+    saved: JSONObject? = null,
 ) {
     private val human = Seat(HUMAN_ID, humanName.trim().take(MAX_NAME_LENGTH).ifEmpty { "Player" }, isBot = false)
     private val seats: List<Seat> = listOf(human) +
@@ -106,7 +131,7 @@ class OfflineGame(
     private val known = mutableMapOf<String, MutableList<Card>>()
 
     init {
-        startRound()
+        if (saved != null) restore(saved) else startRound()
     }
 
     val isBotTurn: Boolean
@@ -154,6 +179,146 @@ class OfflineGame(
         winnerId = winnerId,
         lastDraw = lastDraw,
     )
+
+    /** A short description of this game for the offline page. */
+    fun summary(): SavedOfflineSummary = SavedOfflineSummary(seats.size - 1, difficulty, round, human.name)
+
+    /** Everything needed to continue this game later, including every hand and the deck. */
+    fun toJson(): JSONObject {
+        val seatsJson = JSONArray()
+        for (seat in seats) {
+            seatsJson.put(
+                JSONObject()
+                    .put("id", seat.id)
+                    .put("score", seat.score)
+                    .put("isOut", seat.isOut)
+                    .put("turnsStarted", seat.turnsStarted)
+                    .put("hand", seat.hand.toJsonArray()),
+            )
+        }
+        val knownJson = JSONObject()
+        for ((seatId, cards) in known) knownJson.put(seatId, cards.toJsonArray())
+        val json = JSONObject()
+            .put("version", SAVE_VERSION)
+            .put("humanName", human.name)
+            .put("botCount", seats.size - 1)
+            .put("difficulty", difficulty.name)
+            .put("phase", phase)
+            .put("stage", stage)
+            .put("round", round)
+            .put("turn", turn)
+            .put("message", message)
+            .put("deck", deck.toJsonArray())
+            .put("discard", discard.toJsonArray())
+            .put("available", available.toJsonArray())
+            .put("pending", pending.toJsonArray())
+            .put("drawSeq", drawSeq)
+            .put("winnerId", winnerId)
+            .put("roundWinnerId", roundWinnerId)
+            .put("seats", seatsJson)
+            .put("known", knownJson)
+        val draw = lastDraw
+        if (draw != null) {
+            val drawJson = JSONObject().put("byId", draw.byId).put("source", draw.source).put("seq", draw.seq)
+            val drawnCard = draw.card
+            if (drawnCard != null) drawJson.put("card", drawnCard.toJson())
+            json.put("lastDraw", drawJson)
+        }
+        val roundResult = result
+        if (roundResult != null) json.put("result", resultToJson(roundResult))
+        return json
+    }
+
+    private fun resultToJson(roundResult: RoundResult): JSONObject {
+        val handsJson = JSONArray()
+        for (revealed in roundResult.hands) {
+            val score = revealed.scoring
+            handsJson.put(
+                JSONObject()
+                    .put("name", revealed.name)
+                    .put("total", revealed.total)
+                    .put("hand", revealed.hand.toJsonArray())
+                    .put(
+                        "scoring",
+                        JSONObject()
+                            .put("before", score.before)
+                            .put("added", score.added)
+                            .put("wasHalved", score.wasHalved)
+                            .put("after", score.after)
+                            .put("isOut", score.isOut),
+                    ),
+            )
+        }
+        return JSONObject()
+            .put("declarer", roundResult.declarer)
+            .put("total", roundResult.total)
+            .put("wasCaught", roundResult.wasCaught)
+            .put("hands", handsJson)
+    }
+
+    private fun resultFromJson(json: JSONObject): RoundResult {
+        val handsJson = json.getJSONArray("hands")
+        val hands = List(handsJson.length()) { index ->
+            val handJson = handsJson.getJSONObject(index)
+            val scoreJson = handJson.getJSONObject("scoring")
+            RevealedHand(
+                name = handJson.getString("name"),
+                total = handJson.getInt("total"),
+                hand = handJson.getJSONArray("hand").toCards(),
+                scoring = ScoreChange(
+                    scoreJson.getInt("before"),
+                    scoreJson.getInt("added"),
+                    scoreJson.getBoolean("wasHalved"),
+                    scoreJson.getInt("after"),
+                    scoreJson.getBoolean("isOut"),
+                ),
+            )
+        }
+        return RoundResult(json.getString("declarer"), json.getInt("total"), json.getBoolean("wasCaught"), hands)
+    }
+
+    /** Loads a game written by [toJson]. The seats were already created from the saved name and opponent count. */
+    private fun restore(json: JSONObject) {
+        phase = json.getString("phase")
+        stage = json.getString("stage")
+        round = json.getInt("round")
+        turn = json.getString("turn")
+        message = json.optString("message")
+        deck = json.getJSONArray("deck").toCards()
+        discard = json.getJSONArray("discard").toCards()
+        available = json.getJSONArray("available").toCards()
+        pending = json.getJSONArray("pending").toCards()
+        drawSeq = json.getLong("drawSeq")
+        winnerId = json.optString("winnerId")
+        roundWinnerId = json.optString("roundWinnerId")
+        val seatsJson = json.getJSONArray("seats")
+        for (index in 0 until seatsJson.length()) {
+            val seatJson = seatsJson.getJSONObject(index)
+            val seat = seats.first { it.id == seatJson.getString("id") }
+            seat.score = seatJson.getInt("score")
+            seat.isOut = seatJson.getBoolean("isOut")
+            seat.turnsStarted = seatJson.getInt("turnsStarted")
+            seat.hand = seatJson.getJSONArray("hand").toCards()
+        }
+        known.clear()
+        val knownJson = json.optJSONObject("known")
+        if (knownJson != null) {
+            for (seatId in knownJson.keys()) known[seatId] = knownJson.getJSONArray(seatId).toCards()
+        }
+        val drawJson = json.optJSONObject("lastDraw")
+        lastDraw = if (drawJson == null) {
+            null
+        } else {
+            LastDraw(
+                drawJson.getString("byId"),
+                drawJson.getString("source"),
+                drawJson.optJSONObject("card")?.toCard(),
+                drawJson.getLong("seq"),
+            )
+        }
+        val resultJson = json.optJSONObject("result")
+        result = if (resultJson == null) null else resultFromJson(resultJson)
+    }
 
     private fun startRound() {
         val active = seats.filter { !it.isOut }
@@ -347,5 +512,26 @@ class OfflineGame(
         } catch (error: RuleException) {
             draw(seat, "previous", available.first().id)
         }
+    }
+
+    companion object {
+        private const val SAVE_VERSION = 1
+
+        /** Rebuilds a game saved with [toJson]. Throws if the saved text is damaged. */
+        fun fromJson(json: JSONObject, random: Random = Random.Default): OfflineGame = OfflineGame(
+            humanName = json.getString("humanName"),
+            botCount = json.getInt("botCount"),
+            difficulty = Difficulty.valueOf(json.getString("difficulty")),
+            random = random,
+            saved = json,
+        )
+
+        /** Reads only the summary of a saved game, without rebuilding it. Throws if the saved text is damaged. */
+        fun summaryOf(json: JSONObject): SavedOfflineSummary = SavedOfflineSummary(
+            opponents = json.getInt("botCount"),
+            difficulty = Difficulty.valueOf(json.getString("difficulty")),
+            round = json.getInt("round"),
+            playerName = json.getString("humanName"),
+        )
     }
 }

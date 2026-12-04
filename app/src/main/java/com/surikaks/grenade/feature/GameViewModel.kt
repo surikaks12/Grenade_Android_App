@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.surikaks.grenade.data.GameRepository
 import com.surikaks.grenade.data.NetworkEvent
+import com.surikaks.grenade.data.OfflineSaveStore
 import com.surikaks.grenade.data.Session
 import com.surikaks.grenade.data.SessionStore
 import com.surikaks.grenade.domain.Game
@@ -32,10 +33,14 @@ private const val MAX_NAME_LENGTH = 24
 /** Pause before each computer move, so the player can follow what happened. */
 private const val BOT_THINK_MS = 1200L
 
+/** A name always starts with a capital letter, whatever the keyboard typed. */
+private fun capitalizeName(value: String): String = value.trimStart().take(MAX_NAME_LENGTH).replaceFirstChar { it.uppercaseChar() }
+
 /** Holds the screen state, turns user intents into referee calls and applies private snapshots. */
 class GameViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = GameRepository(application)
     private val sessionStore = SessionStore(application)
+    private val offlineStore = OfflineSaveStore(application)
 
     private val mutableState = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = mutableState.asStateFlow()
@@ -59,9 +64,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { sessionStore.read() }
                 .onSuccess { saved ->
                     session = saved
-                    mutableState.update { it.copy(name = saved.name, code = saved.code) }
+                    mutableState.update { it.copy(name = capitalizeName(saved.name), code = saved.code) }
                 }
                 .onFailure { mutableState.update { it.copy(errorMessage = "Could not load the saved session.") } }
+            refreshSavedOffline()
             mutableState.update { it.copy(isReady = true) }
         }
         viewModelScope.launch { repository.events.collect(::onNetworkEvent) }
@@ -71,12 +77,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun dispatch(intent: GameIntent) {
         val current = state.value
         when (intent) {
-            is GameIntent.ChangeName -> mutableState.update { it.copy(name = intent.value.take(MAX_NAME_LENGTH)) }
+            is GameIntent.ChangeName -> mutableState.update { it.copy(name = capitalizeName(intent.value)) }
             is GameIntent.ChangeCode -> mutableState.update { it.copy(code = intent.value.trim().uppercase().take(ROOM_CODE_LENGTH)) }
             is GameIntent.ToggleScoreOthers -> mutableState.update { it.copy(scoreOthers = intent.value) }
             is GameIntent.ToggleDeclareAfterDraw -> mutableState.update { it.copy(declareAfterDraw = intent.value) }
             is GameIntent.EnterRoom -> enterRoom(intent.create, current)
             is GameIntent.StartOffline -> startOffline(intent.opponents, intent.difficulty, current)
+            GameIntent.ResumeOffline -> resumeOffline(current)
             is GameIntent.ToggleCard -> toggleCard(intent.cardId, current)
             is GameIntent.SendAction -> sendAction(intent.type, intent.targetId)
             GameIntent.RequestDeclare -> if (current.game?.canDeclare == true) {
@@ -135,28 +142,64 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             .onFailure { error -> mutableState.update { it.copy(isConnecting = false, errorMessage = error.message) } }
     }
 
-    /** Starts a game on this phone against 1 to 3 computer players. No network is used. */
+    /** Starts a new game on this phone against 1 to 3 computer players. No network is used. It replaces any saved game. */
     private fun startOffline(opponents: Int, difficulty: Difficulty, current: UiState) {
         if (!current.isReady || current.isBusy || current.isConnecting) return
+        val engine = OfflineGame(current.name, opponents.coerceIn(1, 3), difficulty)
+        enterOffline(engine)
+        session = Session(code = session.code, name = current.name)
+        viewModelScope.launch { runCatching { sessionStore.save(session) } }
+        persistOffline(engine)
+        runBots(engine)
+    }
+
+    /** Continues the offline game saved on this phone. A damaged save is discarded with a message. */
+    private fun resumeOffline(current: UiState) {
+        if (!current.isReady || current.isBusy || current.isConnecting) return
+        val engine = runCatching { OfflineGame.fromJson(JSONObject(offlineStore.read().orEmpty())) }.getOrNull()
+        if (engine == null) {
+            offlineStore.clear()
+            mutableState.update { it.copy(savedOffline = null, errorMessage = "The saved game could not be loaded.") }
+            return
+        }
+        enterOffline(engine)
+        runBots(engine)
+    }
+
+    /** Switches the screen to an offline game: stops anything online and shows the engine's table. */
+    private fun enterOffline(engine: OfflineGame) {
         entryJob?.cancel()
         botJob?.cancel()
         pendingCreate = null
         isInRoom = false
-        val engine = OfflineGame(current.name, opponents.coerceIn(1, 3), difficulty)
         offline = engine
         mutableState.update {
             reduceSnapshot(it, engine.snapshot()).copy(
                 code = it.code,
-                offlineDifficulty = difficulty,
+                offlineDifficulty = engine.difficulty,
                 isConnected = true,
                 isConnecting = false,
                 isBusy = false,
                 errorMessage = null,
             )
         }
-        session = Session(code = session.code, name = current.name)
-        viewModelScope.launch { runCatching { sessionStore.save(session) } }
-        runBots(engine)
+    }
+
+    /** Saves the offline game after every move, or deletes the save once the game is over. */
+    private fun persistOffline(engine: OfflineGame) {
+        if (engine.snapshot().phase == Game.PHASE_FINISHED) {
+            offlineStore.clear()
+            mutableState.update { it.copy(savedOffline = null) }
+        } else {
+            runCatching { offlineStore.save(engine.toJson().toString()) }
+            mutableState.update { it.copy(savedOffline = engine.summary()) }
+        }
+    }
+
+    /** Reads the saved offline game's summary so the offline page can offer to resume it. */
+    private fun refreshSavedOffline() {
+        val summary = runCatching { OfflineGame.summaryOf(JSONObject(offlineStore.read().orEmpty())) }.getOrNull()
+        mutableState.update { it.copy(savedOffline = summary) }
     }
 
     private fun toggleCard(cardId: String, current: UiState) {
@@ -250,6 +293,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun publishOffline(engine: OfflineGame) {
         mutableState.update { reduceSnapshot(it, engine.snapshot()).copy(code = it.code) }
+        persistOffline(engine)
     }
 
     /** Plays the computer turns one step at a time, with a short pause before each, until it is the player's turn. */
@@ -269,7 +313,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Leaves the table. Online, the seat stays in the room; join again with the same code to resume. */
+    /**
+     * Leaves the table. Online, the seat stays in the room; join again with the same code to resume.
+     * Offline, the game stays saved and can be resumed from the offline page.
+     */
     private fun leaveTable() {
         entryJob?.cancel()
         botJob?.cancel()

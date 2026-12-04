@@ -7,8 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeOut
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -44,7 +43,9 @@ class MainActivity : ComponentActivity() {
                 }
                 Box {
                     GrenadeScreen(state = state, onIntent = viewModel::dispatch)
-                    AnimatedVisibility(visible = showSplash, exit = fadeOut(tween(300))) {
+                    // No exit fade: the splash fades itself out during the end of the explosion, so the main
+                    // screen is already showing when the splash is removed.
+                    AnimatedVisibility(visible = showSplash, exit = ExitTransition.None) {
                         SplashScreen(onFinished = { showSplash = false })
                     }
                 }

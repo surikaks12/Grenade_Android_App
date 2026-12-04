@@ -2,6 +2,7 @@ package com.surikaks.grenade.feature
 
 import com.surikaks.grenade.domain.Game
 import com.surikaks.grenade.offline.Difficulty
+import com.surikaks.grenade.offline.SavedOfflineSummary
 
 /** Names of the gameplay actions the referee function accepts. */
 object ActionType {
@@ -29,6 +30,8 @@ data class UiState(
     val isReady: Boolean = false,
     /** Set while playing offline against the computer; null for online games. */
     val offlineDifficulty: Difficulty? = null,
+    /** The offline game saved on this phone, if any, so the offline page can offer to resume it. */
+    val savedOffline: SavedOfflineSummary? = null,
 ) {
     val isOffline: Boolean get() = offlineDifficulty != null
 }
@@ -41,8 +44,11 @@ sealed interface GameIntent {
     data class ToggleDeclareAfterDraw(val value: Boolean) : GameIntent
     data class EnterRoom(val create: Boolean) : GameIntent
 
-    /** Start an offline game against [opponents] computer players (1 to 3). */
+    /** Start an offline game against [opponents] computer players (1 to 3). Replaces any saved offline game. */
     data class StartOffline(val opponents: Int, val difficulty: Difficulty) : GameIntent
+
+    /** Continue the offline game saved on this phone. */
+    data object ResumeOffline : GameIntent
     data class ToggleCard(val cardId: String) : GameIntent
     data class SendAction(val type: String, val targetId: String = "") : GameIntent
     data object RequestDeclare : GameIntent

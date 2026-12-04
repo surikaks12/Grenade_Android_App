@@ -27,14 +27,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 private val SplashBackground = Color(0xFF0B2A1E)
 private val TitleColor = Color(0xFFF5F5F5)
@@ -46,15 +51,18 @@ private val FuseBurnt = Color(0xFF3A3A3A)
 private val FuseRope = Color(0xFFC9A66B)
 private val SparkCore = Color(0xFFFFF176)
 private val SparkGlow = Color(0xFFFF9800)
+private val FireEdge = Color(0xFFD84315)
 
 private const val FAN_STEP_DEGREES = 14f
 private const val FAN_PIVOT_Y = 1.6f
 
-// Timing in milliseconds. Total is about 4 seconds including the 300 ms fade-out set in MainActivity.
+// Timing in milliseconds. About 4 seconds in total. The splash is removed the moment the reveal ends.
 private const val FAN_MILLIS = 1400
 private const val FUSE_MILLIS = 1800
-private const val FLASH_IN_MILLIS = 150
-private const val FLASH_OUT_MILLIS = 350
+private const val BOOM_MILLIS = 450
+private const val REVEAL_MILLIS = 350
+
+private const val DEBRIS_COUNT = 30
 
 private data class FanCard(val rank: String, val suit: String) {
     val isRed: Boolean get() = suit == "♥" || suit == "♦"
@@ -69,27 +77,31 @@ private val FanCards = listOf(
 )
 
 /**
- * Launch splash: five cards fan out, the title appears under them, a fuse burns down beneath the title,
- * and a flash ends it. Tap anywhere to skip. [onFinished] is called when the animation ends or is skipped.
+ * Launch splash: five cards fan out, the title appears under them and a fuse burns down beneath it. The fuse
+ * shakes the title, then it explodes: a fireball and shockwave grow over the whole screen while the cards and title
+ * blow up and fade, debris flies outward, and the fireball and the splash background fade away to reveal the main
+ * screen underneath. [onFinished] is called when the reveal ends, so nothing of the splash is left to see, or when
+ * the user taps to skip.
  */
 @Composable
 fun SplashScreen(onFinished: () -> Unit) {
     val fan = remember { Animatable(0f) }
     val fuse = remember { Animatable(0f) }
-    val flash = remember { Animatable(0f) }
+    val boom = remember { Animatable(0f) }
+    val reveal = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
         fan.animateTo(1f, tween(durationMillis = FAN_MILLIS, easing = FastOutSlowInEasing))
         fuse.animateTo(1f, tween(durationMillis = FUSE_MILLIS, easing = LinearEasing))
-        flash.animateTo(1f, tween(durationMillis = FLASH_IN_MILLIS))
-        flash.animateTo(0f, tween(durationMillis = FLASH_OUT_MILLIS))
+        boom.animateTo(1f, tween(durationMillis = BOOM_MILLIS, easing = LinearEasing))
+        reveal.animateTo(1f, tween(durationMillis = REVEAL_MILLIS, easing = LinearEasing))
         onFinished()
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(SplashBackground)
+            .background(SplashBackground.copy(alpha = 1f - reveal.value))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -98,6 +110,15 @@ fun SplashScreen(onFinished: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Column(
+            modifier = Modifier.graphicsLayer {
+                val blast = boom.value
+                // The last part of the fuse makes everything tremble; at the blast it swells and fades away.
+                translationX = if (blast == 0f && fuse.value > 0.8f) sin(fuse.value * 500f) * 5f else 0f
+                val swell = 1f + 0.7f * blast
+                scaleX = swell
+                scaleY = swell
+                alpha = (1f - blast * 1.6f).coerceAtLeast(0f)
+            },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
@@ -112,7 +133,56 @@ fun SplashScreen(onFinished: () -> Unit) {
             )
             Fuse(progress = fuse)
         }
-        Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = flash.value * 0.85f)))
+        Explosion(boom = boom.value, reveal = reveal.value)
+    }
+}
+
+/**
+ * The blast: a fireball that grows until it covers the screen, a shockwave ring and flying sparks. [boom] goes
+ * from 0 to 1 during the blast; [reveal] goes from 0 to 1 afterwards while everything fades out.
+ */
+@Composable
+private fun Explosion(boom: Float, reveal: Float) {
+    if (boom <= 0f) return
+    Canvas(Modifier.fillMaxSize()) {
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val reach = sqrt(size.width * size.width + size.height * size.height) / 2f
+        val spread = 1f - (1f - boom) * (1f - boom)
+        val visible = (1f - reveal).coerceIn(0f, 1f)
+
+        val fireRadius = reach * 1.25f * spread
+        if (fireRadius > 1f) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color.White, SparkCore, SparkGlow, FireEdge),
+                    center = center,
+                    radius = fireRadius * 1.4f,
+                ),
+                radius = fireRadius,
+                center = center,
+                alpha = visible,
+            )
+        }
+        drawCircle(
+            color = Color.White,
+            radius = reach * 1.3f * spread,
+            center = center,
+            alpha = (1f - boom) * visible,
+            style = Stroke(width = (12.dp.toPx() * (1f - boom)).coerceAtLeast(1f)),
+        )
+        repeat(DEBRIS_COUNT) { index ->
+            val angle = (index * 2.0 * PI / DEBRIS_COUNT + (index % 3) * 0.15).toFloat()
+            val speed = 0.45f + 0.55f * (((index * 7) % 10) / 10f)
+            val distance = reach * 1.1f * spread * speed
+            val position = Offset(center.x + cos(angle) * distance, center.y + sin(angle) * distance)
+            val radius = (2 + (index % 4) * 2).dp.toPx() * (1f - 0.6f * boom)
+            drawCircle(
+                color = if (index % 2 == 0) SparkCore else SparkGlow,
+                radius = radius,
+                center = position,
+                alpha = visible,
+            )
+        }
     }
 }
 
