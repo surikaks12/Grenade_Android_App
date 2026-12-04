@@ -6,3 +6,7 @@ keystore.properties
 *.jks
 *.keystore
 app/google-services.json
+*.apk
+*.aab
+app/release/
+.DS_Store
