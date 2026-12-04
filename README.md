@@ -4,7 +4,7 @@ Native Android client (Kotlin, Jetpack Compose, MVI) for the Grenade card game. 
 
 ## Status
 
-The online backend (Cloud Functions and database rules) is deployed to the Firebase project `grenade-4d3b1`, and the card rules engine has Node unit tests (`functions/test`; run `npm test` in `functions` for the current count). The current features have been tested on a device: offline play against the computer, the swipeable How to play slides (also opened by the table's ? button), the settings dialog with vibration, the centered table layout, the caught-declaration scoring rule below, the smaller database storage format, the landscape layout, and the compact results screens (portrait and landscape). Before any store submission, still test a full online game with two or more phones and the other items in the checklist below. After changing anything in `functions/`, run `firebase deploy --only functions` so online games use it.
+The online backend (Cloud Functions and database rules) is deployed to the Firebase project `grenade-4d3b1`, and the card rules engine has Node unit tests (`functions/test`; run `npm test` in `functions` for the current count). The current features have been tested on a device: offline play against the computer, the swipeable How to play slides (also opened by the table's ? button), the settings dialog with vibration, the centered table layout, the caught-declaration scoring rule below, the halving rule below, the smaller database storage format, the landscape layout, and the compact results screens (portrait and landscape). Before any store submission, still test a full online game with two or more phones and the other items in the checklist below. After changing anything in `functions/`, run `firebase deploy --only functions` so online games use it; the halving fix only reaches online games after that deploy.
 
 ## How it works
 
@@ -25,7 +25,8 @@ A player may declare from their third turn of a round. The declaration is **caug
 
 - **Caught:** the declarer adds their own total plus the highest total among the other players. Every opponent with a higher total than the declarer adds their own total. Opponents with an equal or lower total add nothing (a tie counts as no points). This applies whatever the room's score-others option is.
 - **Successful:** the declarer adds nothing. Opponents add their hand totals if the score-others option is on (the default).
-- **Afterwards:** a positive score that is an exact multiple of 50 is halved once, and a score above 200 eliminates the player. The last player left wins.
+- **Halving:** after the points are added, a player whose score changed this round and now sits on a positive exact multiple of 50 (50, 100, 150 or 200) is halved once. A score that did not change, for example one already halved to 50 that adds nothing in a later round, is not halved again. It is halved again only when a later round changes it and it lands on another multiple of 50, whether in one round or over several (50 + 50 = 100 becomes 50; 20 + 30 = 50 becomes 25).
+- **Elimination:** a score above 200 (after halving) eliminates the player. The last player left wins.
 - **Next round:** the winner of the round starts it. If the declaration was caught, the opponent with the lowest hand wins; ties go to the first player after the declarer.
 
 The rules live in `functions/game.js` (online) and `offline/OfflineGame.kt` (offline); the written rules are in `ui/HowToPlaySection.kt` and `ui/HowToPlaySlides.kt`. Change them together.
@@ -137,7 +138,7 @@ Then run `./gradlew bundleRelease`. Release builds enable R8 shrinking.
 - Check Google Play's current target API requirement.
 - App Check and API key restrictions (above).
 - Real-device tests: create/join, reconnect, rotation, a full online round that ends in a declaration (check the results screen and the scores, including a caught declaration with three players), offline mode against each difficulty with 1 to 3 computers, vibration on and off, the How to play slides from both the first page and the table's ? button, airplane mode, small and tall screens (the table and hand block, the two first-page buttons side by side, the card fan on the splash), TalkBack.
-- Landscape and results screens: tested on one device. Still worth a check on a small and a large phone: a hand of more than 10 cards, the results screens with 2, 4 and 8 players, the slides (the Safe or caught slide has the most text), and rotating in the middle of a round.
+- Landscape and results screens: tested on one device. Still worth a check on a small and a large phone: a hand of more than 10 cards, the results screens with 2, 4 and 8 players, the slides (the Safe or caught and Scoring slides have the most text), and rotating in the middle of a round.
 - Choose a license; none is included.
 
 ## Known limitations
