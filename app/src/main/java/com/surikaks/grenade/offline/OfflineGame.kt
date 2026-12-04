@@ -256,6 +256,8 @@ class OfflineGame(
      * Caught (an opponent has an equal or lower total): the declarer adds their total plus the highest opposing
      * total, and every opponent with a higher total than the declarer adds their own total; opponents with an
      * equal or lower total add nothing. Successful: opponents add their totals if the room option is on.
+     * A player whose score changed this round and now sits on a positive exact multiple of 50 is halved once; a
+     * score that did not change (for example one already halved to 50 that adds nothing) is not halved again.
      */
     private fun declare(seat: Seat) {
         if (phase != Game.PHASE_PLAY || turn != seat.id || stage != Game.STAGE_DISCARD) {
@@ -281,7 +283,8 @@ class OfflineGame(
         val hands = active.map { s ->
             val beforeRound = before.getValue(s.id)
             val beforeHalving = s.score
-            val halved = beforeHalving > 0 && beforeHalving % HALVING_STEP == 0
+            val changed = beforeHalving != beforeRound
+            val halved = changed && beforeHalving > 0 && beforeHalving % HALVING_STEP == 0
             if (halved) s.score /= 2
             s.isOut = s.score > ELIMINATION_SCORE
             RevealedHand(
