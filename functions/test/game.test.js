@@ -142,12 +142,37 @@ test('201 is eliminated and a lone survivor wins the game', () => {
   assert.equal(r.winner, 'u0');
 });
 
-test('zero stays zero and unchanged multiples of 50 still halve', () => {
+test('zero stays zero and a multiple of 50 that did not change is not halved again', () => {
   const r = playRoom([[card(S, 1)], [card(D, 9)], [card(H, 4)]], { scoreOthers: false });
-  r.players[2].score = 100;
+  r.players[2].score = 50;
   game.declare(r, r.players[0]);
   assert.equal(r.players[0].score, 0);
   assert.equal(r.players[2].score, 50);
+  assert.equal(r.result.hands[2].scoring.halved, false);
+});
+
+test('a player already on 50 who adds points and lands on 100 is halved back to 50', () => {
+  const r = playRoom([[card(S, 1)], [card(D, 10)]]);
+  r.players[1].score = 90;
+  game.declare(r, r.players[0]);
+  assert.equal(r.players[1].score, 50);
+  assert.equal(r.result.hands[1].scoring.halved, true);
+});
+
+test('reaching 50 over several rounds halves only on the round that lands on it', () => {
+  const r = playRoom([[card(S, 1)], [card(D, 9)]]);
+  r.players[1].score = 32;
+  game.declare(r, r.players[0]);
+  assert.equal(r.players[1].score, 41);
+  assert.equal(r.result.hands[1].scoring.halved, false);
+  r.phase = 'play'; r.turn = 'u0'; r.stage = 'discard';
+  game.declare(r, r.players[0]);
+  assert.equal(r.players[1].score, 25);
+  assert.equal(r.result.hands[1].scoring.halved, true);
+  r.phase = 'play'; r.turn = 'u0'; r.stage = 'discard';
+  r.settings.scoreOthers = false;
+  game.declare(r, r.players[0]);
+  assert.equal(r.players[1].score, 25);
 });
 
 test('snapshot hides other hands and the deck', () => {
