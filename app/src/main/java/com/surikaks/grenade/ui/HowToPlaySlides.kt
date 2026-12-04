@@ -170,8 +170,9 @@ private val Slides = listOf(
  * On phones with a swipe-back gesture, a swipe from the screen edge is the system's back gesture, not a page swipe,
  * so the pager asks the system to leave its edges alone, and back goes to the previous slide instead of closing
  * (it closes only from the first slide). The stretch effect when you swipe past the first or last slide is turned off.
- * Held sideways, each slide puts the picture on the left and the text on the right, centered up and down, with
- * smaller text so the longest slide fits without scrolling. The dots at the bottom show where you are.
+ * Every slide title is centered. Held sideways, each slide puts the picture on the left and on the right the title
+ * at the top with the text centered up and down below it, with smaller text so the longest slide fits without
+ * scrolling. The dots at the bottom show where you are.
  */
 @Composable
 fun HowToPlaySlides(onClose: () -> Unit) {
@@ -251,18 +252,19 @@ private fun SlidePage(slide: Slide, landscape: Boolean) {
                 ),
                 contentAlignment = Alignment.Center,
             ) { slide.picture() }
-            // The text block sits in the middle of the right half, up and down. It scrolls only if it is taller
-            // than the space.
-            Box(
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(slide.title, style = MaterialTheme.typography.titleLarge)
-                    Text(slide.body, style = if (wide) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall)
+            // Right half: the title is centered at the top; the text sits in the middle of the space below it,
+            // up and down. The text scrolls only if it is taller than that space.
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                Text(
+                    text = slide.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
+                )
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        Text(slide.body, style = if (wide) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }
@@ -278,7 +280,12 @@ private fun SlidePage(slide: Slide, landscape: Boolean) {
             ),
             contentAlignment = Alignment.Center,
         ) { slide.picture() }
-        Text(slide.title, style = MaterialTheme.typography.headlineSmall)
+        Text(
+            text = slide.title,
+            style = MaterialTheme.typography.headlineSmall,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
             Text(slide.body, style = MaterialTheme.typography.bodyLarge)
         }
