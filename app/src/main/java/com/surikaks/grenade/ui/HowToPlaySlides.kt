@@ -3,6 +3,7 @@ package com.surikaks.grenade.ui
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -167,8 +169,9 @@ private val Slides = listOf(
  * The how-to-play slides: a full-screen window you swipe left and right. The X in the title bar closes it.
  * On phones with a swipe-back gesture, a swipe from the screen edge is the system's back gesture, not a page swipe,
  * so the pager asks the system to leave its edges alone, and back goes to the previous slide instead of closing
- * (it closes only from the first slide). Held sideways, each slide puts the picture on the left and the text on
- * the right, centered up and down, with smaller text so the longest slide fits without scrolling.
+ * (it closes only from the first slide). The stretch effect when you swipe past the first or last slide is turned off.
+ * Held sideways, each slide puts the picture on the left and the text on the right, centered up and down, with
+ * smaller text so the longest slide fits without scrolling.
  */
 @Composable
 fun HowToPlaySlides(onClose: () -> Unit) {
@@ -206,11 +209,14 @@ fun HowToPlaySlides(onClose: () -> Unit) {
                     TextButton(onClick = onClose) { Text("\u2715", fontSize = 22.sp) }
                 }
                 HorizontalDivider()
-                HorizontalPager(
-                    state = pagerState,
-                    modifier = Modifier.weight(1f).fillMaxWidth().systemGestureExclusion(),
-                ) { page ->
-                    SlidePage(Slides[page], page + 1, Slides.size, landscape)
+                // No overscroll effect: the pager and the slide text simply stop at the first and last slide.
+                CompositionLocalProvider(LocalOverscrollFactory provides null) {
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.weight(1f).fillMaxWidth().systemGestureExclusion(),
+                    ) { page ->
+                        SlidePage(Slides[page], page + 1, Slides.size, landscape)
+                    }
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(vertical = if (landscape) 6.dp else 14.dp),
