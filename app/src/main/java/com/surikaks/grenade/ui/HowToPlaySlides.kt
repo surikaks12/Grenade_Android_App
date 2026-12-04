@@ -1,7 +1,6 @@
 package com.surikaks.grenade.ui
 
 import android.content.res.Configuration
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.background
@@ -33,7 +32,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,7 +45,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import kotlinx.coroutines.launch
 
 private const val SPADE = "\u2660"
 private const val HEART = "\u2665"
@@ -166,10 +163,10 @@ private val Slides = listOf(
 )
 
 /**
- * The how-to-play slides: a full-screen window you swipe left and right. The X in the title bar closes it.
- * On phones with a swipe-back gesture, a swipe from the screen edge is the system's back gesture, not a page swipe,
- * so the pager asks the system to leave its edges alone, and back goes to the previous slide instead of closing
- * (it closes only from the first slide). The stretch effect when you swipe past the first or last slide is turned off.
+ * The how-to-play slides: a full-screen window you swipe left and right. The X in the title bar closes it, and so
+ * does the device's back button or back gesture, from any slide. On phones with a swipe-back gesture, a swipe from the
+ * screen edge is the system's back gesture, not a page swipe, so the pager asks the system to leave its edges alone.
+ * The stretch effect when you swipe past the first or last slide is turned off.
  * Every slide title is centered. Held sideways, each slide puts the picture on the left and on the right the title
  * at the top with the text centered up and down below it, with smaller text so the longest slide fits without
  * scrolling. The dots at the bottom show where you are.
@@ -177,7 +174,6 @@ private val Slides = listOf(
 @Composable
 fun HowToPlaySlides(onClose: () -> Unit) {
     val pagerState = rememberPagerState(pageCount = { Slides.size })
-    val scope = rememberCoroutineScope()
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     Dialog(
         onDismissRequest = onClose,
@@ -187,14 +183,6 @@ fun HowToPlaySlides(onClose: () -> Unit) {
             usePlatformDefaultWidth = false,
         ),
     ) {
-        // Registered inside the dialog, so it is asked before the dialog's own close-on-back.
-        BackHandler {
-            if (pagerState.currentPage > 0) {
-                scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
-            } else {
-                onClose()
-            }
-        }
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().systemBarsPadding()) {
                 Row(
