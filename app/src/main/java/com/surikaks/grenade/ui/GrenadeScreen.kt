@@ -3,6 +3,7 @@ package com.surikaks.grenade.ui
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,7 +26,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -47,10 +50,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,6 +71,7 @@ import com.surikaks.grenade.feature.ActionType
 import com.surikaks.grenade.feature.GameIntent
 import com.surikaks.grenade.feature.UiState
 import com.surikaks.grenade.offline.Difficulty
+import com.surikaks.grenade.offline.SavedOfflineSummary
 
 private val ConnectedColor = Color(0xFF83D4B0)
 
@@ -219,11 +227,11 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
         val offline = state.isOffline
         AlertDialog(
             onDismissRequest = { showLeaveDialog = false },
-            title = { Text(if (offline) "Quit this game?" else "Back to the start page?") },
+            title = { Text(if (offline) "Leave this game?" else "Back to the start page?") },
             text = {
                 Text(
                     if (offline) {
-                        "The offline game against the computer will end and cannot be resumed."
+                        "Your progress is saved. Open Play offline to resume this game later."
                     } else {
                         "Your seat stays in the room. Use Join or resume with the same room code to come back."
                     },
@@ -231,11 +239,32 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
             },
             confirmButton = {
                 TextButton({ showLeaveDialog = false; onIntent(GameIntent.LeaveTable) }) {
-                    Text(if (offline) "Quit" else "Back to start")
+                    Text(if (offline) "Leave" else "Back to start")
                 }
             },
             dismissButton = { TextButton({ showLeaveDialog = false }) { Text("Stay") } },
         )
+    }
+}
+
+/**
+ * A back button drawn as an arrow icon, with no text. It is drawn here so the app needs no icon library.
+ * It reads as "Back" to screen readers.
+ */
+@Composable
+private fun BackIconButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    IconButton(onClick = onClick, modifier = modifier, enabled = enabled) {
+        val color = LocalContentColor.current
+        Canvas(Modifier.size(24.dp).semantics { contentDescription = "Back" }) {
+            val stroke = 2.dp.toPx()
+            val middle = size.height / 2f
+            val tipX = size.width * 0.2f
+            val tailX = size.width * 0.85f
+            val headX = size.width * 0.5f
+            drawLine(color, Offset(tailX, middle), Offset(tipX, middle), strokeWidth = stroke, cap = StrokeCap.Round)
+            drawLine(color, Offset(tipX, middle), Offset(headX, size.height * 0.2f), strokeWidth = stroke, cap = StrokeCap.Round)
+            drawLine(color, Offset(tipX, middle), Offset(headX, size.height * 0.8f), strokeWidth = stroke, cap = StrokeCap.Round)
+        }
     }
 }
 
@@ -360,7 +389,7 @@ private fun JoinPage(state: UiState, onIntent: (GameIntent) -> Unit, landscape: 
     PageLayout(
         landscape = landscape,
         left = {
-            TextButton(onBack, enabled = !state.isBusy) { Text("\u2190 Back") }
+            BackIconButton(onBack, enabled = !state.isBusy)
             Text("Join or resume a room", style = MaterialTheme.typography.headlineSmall)
             Text("Enter the six-character room code. Rejoining with the same code on this device resumes your seat.")
         },
@@ -376,25 +405,36 @@ private fun JoinPage(state: UiState, onIntent: (GameIntent) -> Unit, landscape: 
     )
 }
 
-/** Offline page: choose how many computer players (1 to 3) and how good they are, then start. */
+/**
+ * Offline page: if a game was left unfinished it shows a Resume card for it, then the choices for a new game
+ * (how many computer players, how good they are). Starting a new game replaces the saved one.
+ */
 @Composable
 private fun OfflinePage(state: UiState, onIntent: (GameIntent) -> Unit, landscape: Boolean, onBack: () -> Unit) {
     var opponents by rememberSaveable { mutableStateOf(1) }
     var difficultyName by rememberSaveable { mutableStateOf(Difficulty.MEDIUM.name) }
     val difficulties = Difficulty.values()
     val difficulty = Difficulty.valueOf(difficultyName)
+    val saved = state.savedOffline
     PageLayout(
         landscape = landscape,
         left = {
-            TextButton(onBack) { Text("\u2190 Back") }
+            BackIconButton(onBack)
             Text("Play offline", style = MaterialTheme.typography.headlineSmall)
             Text("Play against the computer on this phone. No internet or room code needed.")
             OutlinedTextField(
                 value = state.name, onValueChange = { onIntent(GameIntent.ChangeName(it)) },
                 label = { Text("Your name") }, singleLine = true, enabled = state.isReady, modifier = Modifier.fillMaxWidth(),
             )
+            if (saved != null) {
+                SavedGameCard(saved, enabled = state.isReady, onResume = { onIntent(GameIntent.ResumeOffline) })
+            }
         },
         right = {
+            if (saved != null) {
+                Text("Or start a new game", style = MaterialTheme.typography.titleSmall)
+                Text("A new game replaces the saved one.", style = MaterialTheme.typography.bodySmall)
+            }
             Text("Computer opponents", style = MaterialTheme.typography.titleSmall)
             ChoiceRow(listOf("1", "2", "3"), selected = opponents - 1) { opponents = it + 1 }
             Text("Difficulty", style = MaterialTheme.typography.titleSmall)
@@ -404,9 +444,25 @@ private fun OfflinePage(state: UiState, onIntent: (GameIntent) -> Unit, landscap
                 onClick = { onIntent(GameIntent.StartOffline(opponents, difficulty)) },
                 enabled = state.isReady,
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Start game") }
+            ) { Text(if (saved != null) "Start new game" else "Start game") }
         },
     )
+}
+
+/** The unfinished offline game, with a button to continue it. */
+@Composable
+private fun SavedGameCard(saved: SavedOfflineSummary, enabled: Boolean, onResume: () -> Unit) {
+    Surface(shape = RoundedCornerShape(12.dp), tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Game in progress", style = MaterialTheme.typography.titleSmall)
+            val computers = if (saved.opponents == 1) "1 computer" else "${saved.opponents} computers"
+            Text(
+                "Round ${saved.round} \u00b7 ${saved.difficulty.label} \u00b7 $computers",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Button(onResume, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text("Resume game") }
+        }
+    }
 }
 
 /** A row of equal-width buttons where the chosen one is filled in. */
@@ -441,7 +497,7 @@ private fun TableScreen(
     val canAct = state.isConnected && !state.isBusy
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onBack) { Text("\u2190", fontSize = 20.sp) }
+            BackIconButton(onBack)
             Column(Modifier.weight(1f)) {
                 Text(
                     text = if (state.isOffline) {

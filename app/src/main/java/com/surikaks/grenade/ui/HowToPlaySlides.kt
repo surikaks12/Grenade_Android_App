@@ -1,6 +1,7 @@
 package com.surikaks.grenade.ui
 
 import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.systemGestureExclusion
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -29,6 +31,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.launch
 
 private const val SPADE = "\u2660"
 private const val HEART = "\u2665"
@@ -160,13 +164,16 @@ private val Slides = listOf(
 )
 
 /**
- * The how-to-play slides: a full-screen window you swipe left and right. The X in the title bar and the phone's
- * back button both close it. Held sideways, each slide puts the picture on the left and the text on the right,
- * with smaller text so the longest slide fits without scrolling.
+ * The how-to-play slides: a full-screen window you swipe left and right. The X in the title bar closes it.
+ * On phones with a swipe-back gesture, a swipe from the screen edge is the system's back gesture, not a page swipe,
+ * so the pager asks the system to leave its edges alone, and back goes to the previous slide instead of closing
+ * (it closes only from the first slide). Held sideways, each slide puts the picture on the left and the text on
+ * the right, centered up and down, with smaller text so the longest slide fits without scrolling.
  */
 @Composable
 fun HowToPlaySlides(onClose: () -> Unit) {
-    val pagerState = androidx.compose.foundation.pager.rememberPagerState(pageCount = { Slides.size })
+    val pagerState = rememberPagerState(pageCount = { Slides.size })
+    val scope = rememberCoroutineScope()
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     Dialog(
         onDismissRequest = onClose,
@@ -176,6 +183,14 @@ fun HowToPlaySlides(onClose: () -> Unit) {
             usePlatformDefaultWidth = false,
         ),
     ) {
+        // Registered inside the dialog, so it is asked before the dialog's own close-on-back.
+        BackHandler {
+            if (pagerState.currentPage > 0) {
+                scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
+            } else {
+                onClose()
+            }
+        }
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().systemBarsPadding()) {
                 Row(
@@ -191,7 +206,10 @@ fun HowToPlaySlides(onClose: () -> Unit) {
                     TextButton(onClick = onClose) { Text("\u2715", fontSize = 22.sp) }
                 }
                 HorizontalDivider()
-                HorizontalPager(state = pagerState, modifier = Modifier.weight(1f).fillMaxWidth()) { page ->
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.weight(1f).fillMaxWidth().systemGestureExclusion(),
+                ) { page ->
                     SlidePage(Slides[page], page + 1, Slides.size, landscape)
                 }
                 Row(
@@ -227,15 +245,22 @@ private fun SlidePage(slide: Slide, number: Int, total: Int, landscape: Boolean)
                 ),
                 contentAlignment = Alignment.Center,
             ) { slide.picture() }
-            Column(
-                modifier = Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+            // The text block sits in the middle of the right half, up and down. It scrolls only if it is taller
+            // than the space.
+            Box(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                contentAlignment = Alignment.CenterStart,
             ) {
-                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(slide.title, style = MaterialTheme.typography.titleLarge)
-                    Text("$number / $total", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(slide.title, style = MaterialTheme.typography.titleLarge)
+                        Text("$number / $total", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(slide.body, style = if (wide) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall)
                 }
-                Text(slide.body, style = if (wide) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall)
             }
         }
         return
