@@ -129,7 +129,8 @@ private val Slides = listOf(
     },
     Slide(
         title = "Scoring",
-        body = "Scores add up round after round. If your score lands exactly on a positive multiple of 50 (50, 100, 150 or 200), it is cut in half once. " +
+        body = "Scores add up round after round. If a round changes your score and it lands exactly on a positive multiple of 50 (50, 100, 150 or 200), it is cut in half. " +
+            "A score that stays on a multiple of 50 because you added nothing is not halved again. It is halved again only when it changes and lands on another multiple of 50. " +
             "Go over 200 and you are eliminated.",
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -138,7 +139,7 @@ private val Slides = listOf(
                 PictureText("\u2192")
                 Chip("25")
             }
-            PictureText("Exact multiples of 50 are halved", size = 13)
+            PictureText("Landing on a multiple of 50 halves it", size = 13)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Chip("201", Color(0xFFEF9A9A))
                 PictureText("\u2192")
