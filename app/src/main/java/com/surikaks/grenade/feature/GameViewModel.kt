@@ -38,6 +38,12 @@ private const val BOT_THINK_MS = 1200L
 /** Fixed seed so the tutorial's computer player behaves the same way every time. */
 private const val TUTORIAL_SEED = 11
 
+/** While searching for a quick match, ask the server this often (in seconds). */
+private const val MATCH_POLL_SECONDS = 3
+
+/** Give up searching after this many seconds. */
+private const val MATCH_TIMEOUT_SECONDS = 60
+
 /** A name always starts with a capital letter, whatever the keyboard typed. */
 private fun capitalizeName(value: String): String = value.trimStart().take(MAX_NAME_LENGTH).replaceFirstChar { it.uppercaseChar() }
 
@@ -59,6 +65,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var pendingCreate: Boolean? = null
     private var entryJob: Job? = null
     private var isInRoom = false
+
+    /** Set after the user taps Quick match; the search starts once the connection is ready. */
+    private var pendingMatch = false
+    private var searchJob: Job? = null
 
     /** The running offline game, or null when playing online or not at a table. */
     private var offline: OfflineGame? = null
@@ -95,6 +105,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             GameIntent.ResumeOffline -> resumeOffline(current)
             GameIntent.StartTutorial -> startTutorial(current)
             GameIntent.TutorialNext -> tutorialNext()
+            GameIntent.FindMatch -> findMatch(current)
+            GameIntent.CancelSearch -> stopSearch(notifyServer = true)
+            GameIntent.SearchPlayComputer -> {
+                stopSearch(notifyServer = true)
+                startOffline(1, Difficulty.MEDIUM, state.value)
+            }
             is GameIntent.ToggleCard -> toggleCard(intent.cardId, current)
             is GameIntent.SendAction -> sendAction(intent.type, intent.targetId)
             GameIntent.RequestDeclare -> if (current.game?.canDeclare == true) {
@@ -124,9 +140,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** After (re)connecting, either rejoin the current room or finish the create/join the user asked for. */
+    /** After (re)connecting, start a quick-match search, or rejoin the current room, or finish the create/join the user asked for. */
     private fun onConnected() {
         mutableState.update { it.copy(isConnected = true, errorMessage = null) }
+        if (pendingMatch) {
+            pendingMatch = false
+            runSearch()
+            return
+        }
         if (entryJob?.isActive == true) return
         entryJob = viewModelScope.launch {
             val current = state.value
@@ -141,21 +162,113 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun enterRoom(create: Boolean, current: UiState) {
-        if (!current.isReady || current.isBusy || current.isConnecting) return
+        if (!current.isReady || current.isBusy || current.isConnecting || current.searching) return
         if (!create && current.code.length != ROOM_CODE_LENGTH) {
             showError("Enter the six-character room code.")
             return
         }
         isInRoom = false
+        pendingMatch = false
         pendingCreate = create
         mutableState.update { it.copy(isConnecting = true, errorMessage = null) }
         runCatching { repository.connect() }
             .onFailure { error -> mutableState.update { it.copy(isConnecting = false, errorMessage = error.message) } }
     }
 
+    /** Quick match: connect, then ask the server for a game every few seconds until one forms. */
+    private fun findMatch(current: UiState) {
+        if (!current.isReady || current.isBusy || current.isConnecting || current.searching) return
+        isInRoom = false
+        pendingCreate = null
+        pendingMatch = true
+        mutableState.update { it.copy(isConnecting = true, errorMessage = null) }
+        runCatching { repository.connect() }.onFailure { error ->
+            pendingMatch = false
+            mutableState.update { it.copy(isConnecting = false, errorMessage = error.message) }
+        }
+    }
+
+    /** Asks the server for a match now and then, counting seconds so the screen can show progress. */
+    private fun runSearch() {
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            mutableState.update { it.copy(searching = true, searchSeconds = 0, isConnecting = false) }
+            var seconds = 0
+            try {
+                while (isActive) {
+                    if (seconds % MATCH_POLL_SECONDS == 0) {
+                        val code = pollMatch()
+                        if (code != null) {
+                            joinMatchedRoom(code)
+                            return@launch
+                        }
+                    }
+                    delay(1000)
+                    seconds += 1
+                    mutableState.update { it.copy(searchSeconds = seconds) }
+                    if (seconds >= MATCH_TIMEOUT_SECONDS) {
+                        stopSearch(notifyServer = true)
+                        showError("No players found right now. Try again, or play the computer.")
+                        return@launch
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                stopSearch(notifyServer = true)
+                showError(error.message ?: "Could not find a match.")
+            }
+        }
+    }
+
+    /** One round trip to the server. Returns the room code if a match formed, or null to keep waiting. */
+    private suspend fun pollMatch(): String? = try {
+        val payload = JSONObject().put("type", "findMatch").put("name", state.value.name)
+        val reply = repository.sendAction(payload)
+        check(reply.optBoolean("ok")) { reply.optString("error", "Could not find a match.") }
+        if (reply.optString("status") == "matched") reply.getString("code") else null
+    } catch (timeout: TimeoutCancellationException) {
+        null
+    }
+
+    /** A match formed: listen to the new room's private view, and remember the code like any other room. */
+    private fun joinMatchedRoom(code: String) {
+        val current = state.value
+        isInRoom = true
+        session = Session(code = code, name = current.name)
+        repository.observeRoom(code)
+        mutableState.update { it.copy(searching = false, searchSeconds = 0, isConnecting = false, isConnected = true) }
+        viewModelScope.launch { runCatching { sessionStore.save(session) } }
+    }
+
+    /**
+     * Stops the search. With [notifyServer], the server is told so the player leaves the queue; if a match
+     * formed at that very moment, the player joins it rather than leaving others waiting for them.
+     */
+    private fun stopSearch(notifyServer: Boolean) {
+        val wasSearching = state.value.searching
+        searchJob?.cancel()
+        searchJob = null
+        pendingMatch = false
+        mutableState.update { it.copy(searching = false, searchSeconds = 0, isConnecting = false) }
+        if (!wasSearching || !notifyServer) return
+        viewModelScope.launch {
+            val reply = runCatching { repository.sendAction(JSONObject().put("type", "cancelMatch")) }.getOrNull()
+            val matched = reply?.takeIf { it.optString("status") == "matched" }?.optString("code")
+            when {
+                offline != null || isInRoom -> Unit
+                matched != null -> joinMatchedRoom(matched)
+                else -> {
+                    repository.close()
+                    mutableState.update { it.copy(isConnected = false) }
+                }
+            }
+        }
+    }
+
     /** Starts a new game on this phone against 1 to 3 computer players. No network is used. It replaces any saved game. */
     private fun startOffline(opponents: Int, difficulty: Difficulty, current: UiState) {
-        if (!current.isReady || current.isBusy || current.isConnecting) return
+        if (!current.isReady || current.isBusy || current.isConnecting || current.searching) return
         val engine = OfflineGame(current.name, opponents.coerceIn(1, 3), difficulty)
         enterOffline(engine)
         session = Session(code = session.code, name = current.name)
@@ -166,7 +279,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Continues the offline game saved on this phone. A damaged save is discarded with a message. */
     private fun resumeOffline(current: UiState) {
-        if (!current.isReady || current.isBusy || current.isConnecting) return
+        if (!current.isReady || current.isBusy || current.isConnecting || current.searching) return
         val engine = runCatching { OfflineGame.fromJson(JSONObject(offlineStore.read().orEmpty())) }.getOrNull()
         if (engine == null) {
             offlineStore.clear()
@@ -179,7 +292,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Starts the guided practice round: a fixed deal against one easy computer player. It is never saved. */
     private fun startTutorial(current: UiState) {
-        if (!current.isReady || current.isBusy || current.isConnecting) return
+        if (!current.isReady || current.isBusy || current.isConnecting || current.searching) return
         val engine = OfflineGame(
             humanName = current.name,
             botCount = 1,
@@ -254,8 +367,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         entryJob?.cancel()
         botJob?.cancel()
         pendingCreate = null
+        pendingMatch = false
         isInRoom = false
         offline = engine
+        repository.close()
         mutableState.update {
             reduceSnapshot(it, engine.snapshot()).copy(
                 code = it.code,
@@ -410,15 +525,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (wasTutorial) offlineStore.markTutorialSeen()
         entryJob?.cancel()
         botJob?.cancel()
+        searchJob?.cancel()
+        searchJob = null
         offline = null
         repository.close()
         pendingCreate = null
+        pendingMatch = false
         isInRoom = false
         mutableState.update {
             it.copy(
                 game = null, isConnected = false, isConnecting = false, isBusy = false,
                 selectedCardIds = emptySet(), showDeclareDialog = false, errorMessage = null,
                 offlineDifficulty = null, tutorialStep = null, tutorialSeen = it.tutorialSeen || wasTutorial,
+                searching = false, searchSeconds = 0,
             )
         }
     }
@@ -427,6 +546,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         botJob?.cancel()
+        searchJob?.cancel()
         repository.close()
         super.onCleared()
     }

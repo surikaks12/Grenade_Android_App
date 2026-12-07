@@ -39,6 +39,10 @@ data class UiState(
     val tutorialStep: TutorialStep? = null,
     /** Whether the player has finished or skipped the tutorial before. */
     val tutorialSeen: Boolean = true,
+    /** True while quick match is looking for other players. */
+    val searching: Boolean = false,
+    /** How many seconds the current search has lasted. */
+    val searchSeconds: Int = 0,
 ) {
     val isOffline: Boolean get() = offlineDifficulty != null
     val isTutorial: Boolean get() = tutorialStep != null
@@ -63,6 +67,15 @@ sealed interface GameIntent {
 
     /** The coach box's button: start the lesson, or finish the tutorial. */
     data object TutorialNext : GameIntent
+
+    /** Quick match: look for other online players and start a game with whoever is found. */
+    data object FindMatch : GameIntent
+
+    /** Stop searching for a quick match. */
+    data object CancelSearch : GameIntent
+
+    /** Stop searching and start an offline game against one computer player instead. */
+    data object SearchPlayComputer : GameIntent
     data class ToggleCard(val cardId: String) : GameIntent
     data class SendAction(val type: String, val targetId: String = "") : GameIntent
     data object RequestDeclare : GameIntent

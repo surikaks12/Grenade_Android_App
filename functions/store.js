@@ -7,11 +7,18 @@
  * The stored state keeps each card as its short id (for example "♠5") instead of a full object,
  * because every move downloads the whole state. Cards are expanded again after loading, so the
  * game rules and the views players receive are unchanged.
+ *
+ * Quick match uses two more nodes that clients cannot read or write: `queue` (players waiting
+ * for a game) and `matches/{uid}` (the room code for a player who was matched while away).
  */
 const { GameError } = require('./game');
 const room = require('./room');
+const matchmaking = require('./matchmaking');
 
 const MAX_CODE_ATTEMPTS = 10;
+
+/** How long a match announcement waits for its player to collect it. */
+const MATCH_POINTER_TTL_MS = 10 * 60 * 1000;
 
 const pack = (card) => (typeof card === 'string' ? card : card.id);
 const unpack = (card) => (typeof card === 'string' ? { id: card, suit: card[0], rank: Number(card.slice(1)) } : card);
@@ -106,10 +113,75 @@ async function gameAction(db, uid, data) {
   return { ok: true };
 }
 
+/**
+ * If [uid] was matched while their app was waiting, return the room code and remove the announcement.
+ * Returns null when there is nothing to collect.
+ */
+async function collectMatch(db, uid) {
+  const ref = db.ref(`matches/${uid}`);
+  const pointer = (await ref.once('value')).val();
+  if (!pointer) return null;
+  await ref.remove();
+  const fresh = pointer && typeof pointer.t === 'number' && Date.now() - pointer.t <= MATCH_POINTER_TTL_MS;
+  return fresh && typeof pointer.code === 'string' ? pointer.code : null;
+}
+
+/**
+ * Create and start a room for a matched [group], point every member at it, and leave an announcement
+ * for each member except [callerUid], who gets the code in the reply. Returns the room code.
+ */
+async function createMatchRoom(db, group, callerUid) {
+  for (let attempt = 0; attempt < MAX_CODE_ATTEMPTS; attempt++) {
+    const state = matchmaking.buildRoom(room.newCode(), group);
+    const result = await db.ref(`rooms/${state.code}/state`).transaction((cur) => (cur === null ? JSON.stringify(compact(state)) : undefined));
+    if (!result.committed) continue;
+    await publishViews(db, state);
+    const updates = {};
+    for (const player of group) {
+      updates[`userRooms/${player.uid}`] = state.code;
+      if (player.uid !== callerUid) updates[`matches/${player.uid}`] = { code: state.code, t: Date.now() };
+    }
+    await db.ref().update(updates);
+    return state.code;
+  }
+  throw new GameError('Could not start a match. Please try again.');
+}
+
+/**
+ * Quick match. The app calls this every few seconds while it searches. Each call either finds an
+ * announcement for a match that formed in the meantime, or joins the queue and, if enough players are
+ * waiting, forms a match. Replies { ok, status: 'waiting' } or { ok, status: 'matched', code }.
+ * A player who is dropped from the queue because the room could not be created simply re-joins it
+ * on their next call.
+ */
+async function findMatch(db, uid, data) {
+  const waiting = await collectMatch(db, uid);
+  if (waiting) return { ok: true, status: 'matched', code: waiting, token: uid };
+  const name = room.cleanName(data.name);
+  let claimed = { group: [] };
+  const result = await db.ref('queue').transaction((current) => {
+    claimed = matchmaking.claim(current, uid, name, Date.now());
+    return claimed.queue;
+  });
+  if (!result.committed || !claimed.group.some((p) => p.uid === uid)) return { ok: true, status: 'waiting' };
+  const code = await createMatchRoom(db, claimed.group, uid);
+  return { ok: true, status: 'matched', code, token: uid };
+}
+
+/** Stop searching. If a match formed at the same moment, the reply says so and the app joins it. */
+async function cancelMatch(db, uid) {
+  const code = await collectMatch(db, uid);
+  if (code) return { ok: true, status: 'matched', code, token: uid };
+  await db.ref('queue').transaction((current) => (current === null ? current : matchmaking.remove(current, uid)));
+  return { ok: true, status: 'cancelled' };
+}
+
 /** Entry point used by the callable function. */
 function runAction(db, uid, data) {
   if (data.type === 'create') return createRoom(db, uid, data);
   if (data.type === 'join') return joinRoom(db, uid, data);
+  if (data.type === 'findMatch') return findMatch(db, uid, data);
+  if (data.type === 'cancelMatch') return cancelMatch(db, uid);
   return gameAction(db, uid, data);
 }
 
@@ -148,4 +220,26 @@ async function deleteStaleRooms(db, cutoff) {
   return codes.size;
 }
 
-module.exports = { runAction, deleteStaleRooms, compact, expand };
+/** Delete match announcements that were never collected (older than [cutoff]). Returns how many. */
+async function deleteStaleMatches(db, cutoff) {
+  const snap = await db.ref('matches').once('value');
+  const updates = {};
+  snap.forEach((child) => {
+    const value = child.val();
+    if (!value || typeof value.t !== 'number' || value.t < cutoff) updates[`matches/${child.key}`] = null;
+  });
+  const count = Object.keys(updates).length;
+  if (count > 0) await db.ref().update(updates);
+  return count;
+}
+
+/** Drop players whose app stopped asking from the queue. */
+async function pruneQueue(db, now) {
+  await db.ref('queue').transaction((current) => {
+    if (current === null) return current;
+    const kept = matchmaking.fresh(current, now);
+    return Object.keys(kept).length > 0 ? kept : null;
+  });
+}
+
+module.exports = { runAction, deleteStaleRooms, deleteStaleMatches, pruneQueue, compact, expand };

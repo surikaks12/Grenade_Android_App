@@ -15,6 +15,7 @@ const ROOM_TTL_MS = 2 * 60 * 60 * 1000;
 /**
  * Single callable endpoint for every game action. The caller must be signed in (anonymously
  * is fine); their Firebase uid is their seat. Clients never write game data themselves.
+ * Besides gameplay, it handles create, join, findMatch and cancelMatch.
  */
 exports.action = onCall({ maxInstances: 20 }, async (request) => {
   const uid = request.auth && request.auth.uid;
@@ -32,7 +33,13 @@ exports.action = onCall({ maxInstances: 20 }, async (request) => {
   }
 });
 
-/** Remove rooms (and their private views) that nobody has touched for 2 hours. */
+/**
+ * Remove rooms (and their private views) that nobody has touched for 2 hours, match announcements that
+ * were never collected, and players who stopped searching without cancelling.
+ */
 exports.cleanup = onSchedule('every 30 minutes', async () => {
-  await store.deleteStaleRooms(db, Date.now() - ROOM_TTL_MS);
+  const now = Date.now();
+  await store.deleteStaleRooms(db, now - ROOM_TTL_MS);
+  await store.deleteStaleMatches(db, now - ROOM_TTL_MS);
+  await store.pruneQueue(db, now);
 });

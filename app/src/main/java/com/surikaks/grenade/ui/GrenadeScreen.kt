@@ -101,11 +101,11 @@ private val PlayAreaMaxHeight = TableHeight + 158.dp
 /**
  * Root screen. Without a room it shows the start page, or the join page or offline page after tapping those buttons;
  * once a game snapshot arrives (online or offline) it shows the table, which fits the screen without scrolling, with the
- * actions pinned to the bottom. The settings button is on every page. The main page has a How to play button and a
- * Tutorial button; the table has a ? button that opens a one-screen rules reminder, which leads on to the swipeable
- * slides. During the tutorial a coach box sits above the table. Held sideways, the first pages use two columns and the
- * table screens use the landscape layout in LandscapeTable.kt (table on the left, hand and buttons on the right,
- * results as a grid), so nothing needs scrolling.
+ * actions pinned to the bottom. The settings button is on every page. The main page has a Quick match button, a How to
+ * play button and a Tutorial button; the table has a ? button that opens a one-screen rules reminder, which leads on to
+ * the swipeable slides. During the tutorial a coach box sits above the table, and while quick match searches a dialog
+ * shows the progress. Held sideways, the first pages use two columns and the table screens use the landscape layout in
+ * LandscapeTable.kt (table on the left, hand and buttons on the right, results as a grid), so nothing needs scrolling.
  */
 @Composable
 fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
@@ -215,6 +215,7 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
             },
         )
     }
+    if (state.searching) MatchSearchDialog(state, onIntent)
     if (showSettings) {
         SettingsDialog(
             vibrationOn = vibrationOn,
@@ -342,11 +343,12 @@ private fun PageLayout(
 }
 
 /**
- * First page: the game logo, the name box, Create new room and Join or resume side by side, a Play offline button
- * for a game against the computer, and a Tutorial button and a How to play button side by side. The Tutorial button
- * is filled in until the player has finished or skipped the tutorial once. New rooms use the defaults:
- * opponents score their hands on a successful declaration, and declaring is allowed at the start of a turn.
- * In landscape the logo is on the left and the controls on the right.
+ * First page: the game logo, the name box, Create new room and Join or resume side by side, Quick match and Play
+ * offline side by side (quick match finds other online players; offline is a game against the computer), and a
+ * Tutorial button and a How to play button side by side. The Tutorial button is filled in until the player has
+ * finished or skipped the tutorial once. New rooms use the defaults: opponents score their hands on a successful
+ * declaration, and declaring is allowed at the start of a turn. In landscape the logo is on the left and the
+ * controls on the right.
  */
 @Composable
 private fun StartPage(
@@ -357,7 +359,7 @@ private fun StartPage(
     onHowToPlay: () -> Unit,
     landscape: Boolean,
 ) {
-    val enabled = state.isReady && !state.isBusy && !state.isConnecting
+    val enabled = state.isReady && !state.isBusy && !state.isConnecting && !state.searching
     PageLayout(
         landscape = landscape,
         left = {
@@ -396,8 +398,17 @@ private fun StartPage(
                     modifier = Modifier.weight(1f),
                 ) { Text("Join or resume", textAlign = TextAlign.Center) }
             }
-            Button(onClick = onOffline, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
-                Text("Play offline vs computer")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(
+                    onClick = { onIntent(GameIntent.FindMatch) },
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f),
+                ) { Text("Quick match", textAlign = TextAlign.Center) }
+                Button(
+                    onClick = onOffline,
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f),
+                ) { Text("Play offline", textAlign = TextAlign.Center) }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (state.tutorialSeen) {
