@@ -33,15 +33,7 @@ test('a player whose app stopped asking is dropped and never matched', () => {
 });
 
 test('at most four players are matched and the rest keep waiting, longest first', () => {
-  let queue = null;
-  for (let i = 0; i < 5; i++) {
-    const result = matchmaking.claim(queue, `p${i}`, `P${i}`, NOW + i);
-    queue = result.queue;
-    if (i >= 1 && i < 4) {
-      // players 0 and 1 matched immediately, so restart the queue to build up a long line
-    }
-  }
-  // Build a line of five without matching by inserting directly.
+  // A line of five waiting players, built directly because claim() would match them as they arrive.
   const line = {};
   for (let i = 0; i < 5; i++) line[`p${i}`] = { name: `P${i}`, since: NOW + i, seen: NOW + 10 };
   const result = matchmaking.claim(line, 'p4', 'P4', NOW + 10);

@@ -71,6 +71,25 @@ function handle(room, uid, data) {
 }
 
 /**
+ * Hand the host role to the next surviving player when the host has not started the next round.
+ * Only applies between rounds (the results screen) and only when the room has been idle for at least
+ * [idleMs], so the players still in the room are not left waiting for a host who has gone. The next
+ * player is the one after the current host in seating order, skipping eliminated players; if the host
+ * has been eliminated, the first surviving player takes over. Returns true if the host changed.
+ */
+function handOverHost(room, now, idleMs) {
+  if (room.phase !== 'results') return false;
+  if (now - (room.updated || 0) < idleMs) return false;
+  const active = room.players.filter((p) => !p.out);
+  if (active.length < 2) return false;
+  const index = active.findIndex((p) => p.id === room.host);
+  const next = active[(index + 1) % active.length];
+  if (!next || next.id === room.host) return false;
+  room.host = next.id;
+  return true;
+}
+
+/**
  * What [player] is allowed to see: their own hand, public cards, counts, scores and the last draw.
  * The previous round's result is only included while it is on screen (results and finished phases);
  * sending it during play would add every player's revealed hand to every move for nothing.
@@ -100,4 +119,4 @@ function snapshot(room, player) {
   };
 }
 
-module.exports = { newCode, newRoom, join, handle, snapshot, cleanName };
+module.exports = { newCode, newRoom, join, handle, handOverHost, snapshot, cleanName };

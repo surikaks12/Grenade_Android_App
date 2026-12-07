@@ -20,6 +20,15 @@ const MAX_CODE_ATTEMPTS = 10;
 /** How long a match announcement waits for its player to collect it. */
 const MATCH_POINTER_TTL_MS = 10 * 60 * 1000;
 
+/** A host who has not started the next round after this long loses the host role to the next player. */
+const HANDOVER_AFTER_MS = 90 * 1000;
+
+/**
+ * Only rooms touched within this long are checked for a host handover, so rooms that were abandoned a long
+ * time ago are not downloaded again and again by the scheduled check.
+ */
+const HANDOVER_WINDOW_MS = 15 * 60 * 1000;
+
 const pack = (card) => (typeof card === 'string' ? card : card.id);
 const unpack = (card) => (typeof card === 'string' ? { id: card, suit: card[0], rank: Number(card.slice(1)) } : card);
 
@@ -242,4 +251,29 @@ async function pruneQueue(db, now) {
   });
 }
 
-module.exports = { runAction, deleteStaleRooms, deleteStaleMatches, pruneQueue, compact, expand };
+/**
+ * Host handover. Looks at rooms that were last touched between HANDOVER_WINDOW_MS and HANDOVER_AFTER_MS ago
+ * and, for each one that is waiting on its host at the results screen, passes the host role to the next
+ * surviving player. The views are republished, so the app shows that player the Next round button with no
+ * app change. Returns the number of rooms whose host changed.
+ */
+async function handOverHosts(db, now) {
+  const snap = await db.ref('rooms').orderByChild('updated')
+    .startAt(now - HANDOVER_WINDOW_MS).endAt(now - HANDOVER_AFTER_MS).once('value');
+  const codes = [];
+  snap.forEach((child) => { codes.push(child.key); });
+  let changed = 0;
+  for (const code of codes) {
+    try {
+      await mutate(db, code, (state) => {
+        if (!room.handOverHost(state, Date.now(), HANDOVER_AFTER_MS)) throw new GameError('No handover needed.');
+      });
+      changed += 1;
+    } catch (error) {
+      if (!(error instanceof GameError)) throw error;
+    }
+  }
+  return changed;
+}
+
+module.exports = { runAction, deleteStaleRooms, deleteStaleMatches, pruneQueue, handOverHosts, compact, expand };

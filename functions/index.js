@@ -43,3 +43,11 @@ exports.cleanup = onSchedule('every 30 minutes', async () => {
   await store.deleteStaleMatches(db, now - ROOM_TTL_MS);
   await store.pruneQueue(db, now);
 });
+
+/**
+ * Every minute, pass the host role to the next player in any room whose host has not started the next
+ * round for 90 seconds, so the other players are not left waiting for a host who has gone.
+ */
+exports.handover = onSchedule('every 1 minutes', async () => {
+  await store.handOverHosts(db, Date.now());
+});
