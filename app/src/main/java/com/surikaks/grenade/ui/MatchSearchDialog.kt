@@ -21,11 +21,12 @@ private const val COMPUTER_OFFER_SECONDS = 15
 
 /**
  * Shown while quick match looks for other players. It counts the seconds, has a Cancel button (also used
- * by the back button or a tap outside), and from 15 seconds on offers to play the computer instead, so
- * a player is never stuck waiting in an empty queue.
+ * by the back button or a tap outside), and from 15 seconds on offers a game against the computer, so
+ * a player is never stuck waiting in an empty queue. That button calls [onPlayComputer], which stops the
+ * search and opens the offline page, where the player chooses the number of opponents and the difficulty.
  */
 @Composable
-fun MatchSearchDialog(state: UiState, onIntent: (GameIntent) -> Unit) {
+fun MatchSearchDialog(state: UiState, onIntent: (GameIntent) -> Unit, onPlayComputer: () -> Unit) {
     val offerComputer = state.searchSeconds >= COMPUTER_OFFER_SECONDS
     AlertDialog(
         onDismissRequest = { onIntent(GameIntent.CancelSearch) },
@@ -47,7 +48,7 @@ fun MatchSearchDialog(state: UiState, onIntent: (GameIntent) -> Unit) {
             }
         },
         confirmButton = {
-            if (offerComputer) TextButton({ onIntent(GameIntent.SearchPlayComputer) }) { Text("Play computer") }
+            if (offerComputer) TextButton(onPlayComputer) { Text("Play computer") }
         },
         dismissButton = { TextButton({ onIntent(GameIntent.CancelSearch) }) { Text("Cancel") } },
     )

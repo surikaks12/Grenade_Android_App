@@ -73,9 +73,6 @@ sealed interface GameIntent {
 
     /** Stop searching for a quick match. */
     data object CancelSearch : GameIntent
-
-    /** Stop searching and start an offline game against one computer player instead. */
-    data object SearchPlayComputer : GameIntent
     data class ToggleCard(val cardId: String) : GameIntent
     data class SendAction(val type: String, val targetId: String = "") : GameIntent
     data object RequestDeclare : GameIntent

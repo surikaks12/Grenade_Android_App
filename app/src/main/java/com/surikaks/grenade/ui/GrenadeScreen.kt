@@ -104,8 +104,9 @@ private val PlayAreaMaxHeight = TableHeight + 158.dp
  * actions pinned to the bottom. The settings button is on every page. The main page has a Quick match button, a How to
  * play button and a Tutorial button; the table has a ? button that opens a one-screen rules reminder, which leads on to
  * the swipeable slides. During the tutorial a coach box sits above the table, and while quick match searches a dialog
- * shows the progress. Held sideways, the first pages use two columns and the table screens use the landscape layout in
- * LandscapeTable.kt (table on the left, hand and buttons on the right, results as a grid), so nothing needs scrolling.
+ * shows the progress; its Play computer button stops the search and opens the offline page. Held sideways, the first
+ * pages use two columns and the table screens use the landscape layout in LandscapeTable.kt (table on the left, hand
+ * and buttons on the right, results as a grid), so nothing needs scrolling.
  */
 @Composable
 fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
@@ -215,7 +216,17 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
             },
         )
     }
-    if (state.searching) MatchSearchDialog(state, onIntent)
+    if (state.searching) {
+        MatchSearchDialog(
+            state = state,
+            onIntent = onIntent,
+            onPlayComputer = {
+                onIntent(GameIntent.CancelSearch)
+                showJoinPage = false
+                showOfflinePage = true
+            },
+        )
+    }
     if (showSettings) {
         SettingsDialog(
             vibrationOn = vibrationOn,

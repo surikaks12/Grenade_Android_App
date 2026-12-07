@@ -107,10 +107,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             GameIntent.TutorialNext -> tutorialNext()
             GameIntent.FindMatch -> findMatch(current)
             GameIntent.CancelSearch -> stopSearch(notifyServer = true)
-            GameIntent.SearchPlayComputer -> {
-                stopSearch(notifyServer = true)
-                startOffline(1, Difficulty.MEDIUM, state.value)
-            }
             is GameIntent.ToggleCard -> toggleCard(intent.cardId, current)
             is GameIntent.SendAction -> sendAction(intent.type, intent.targetId)
             GameIntent.RequestDeclare -> if (current.game?.canDeclare == true) {
