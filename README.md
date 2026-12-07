@@ -4,7 +4,7 @@ Native Android client (Kotlin, Jetpack Compose, MVI) for the Grenade card game. 
 
 ## Status
 
-The online backend (Cloud Functions and database rules) is deployed to the Firebase project `grenade-4d3b1`, and the card rules engine has Node unit tests (`functions/test`; run `npm test` in `functions` for the current count). The current features have been tested on a device: offline play against the computer, the swipeable How to play slides (also opened by the table's ? button), the settings dialog with vibration, the centered table layout, the caught-declaration scoring rule below, the halving rule below, the smaller database storage format, the landscape layout, and the compact results screens (portrait and landscape). Before any store submission, still test a full online game with two or more phones and the other items in the checklist below. After changing anything in `functions/`, run `firebase deploy --only functions` so online games use it; the halving fix only reaches online games after that deploy.
+The online backend (Cloud Functions and database rules) is deployed to the Firebase project `grenade-4d3b1`, and the card rules engine has Node unit tests (`functions/test`; run `npm test` in `functions` for the current count). The current features have been tested on a device: offline play against the computer, resuming a saved offline game, the guided tutorial, the quick rules sheet, the clearer play error messages (offline), the swipeable How to play slides (also reachable from the quick rules sheet), the settings dialog with vibration, the centered table layout, the caught-declaration scoring rule below, the halving rule below, the smaller database storage format, the landscape layout, the compact results screens (portrait and landscape), the back arrow icons, the capitalized names, and the new splash explosion. Before any store submission, still test a full online game with two or more phones and the other items in the checklist below. After changing anything in `functions/`, run `firebase deploy --only functions` so online games use it; the halving fix only reaches online games after that deploy.
 
 ## How it works
 
@@ -29,7 +29,7 @@ A player may declare from their third turn of a round. The declaration is **caug
 - **Elimination:** a score above 200 (after halving) eliminates the player. The last player left wins.
 - **Next round:** the winner of the round starts it. If the declaration was caught, the opponent with the lowest hand wins; ties go to the first player after the declarer.
 
-The rules live in `functions/game.js` (online) and `offline/OfflineGame.kt` (offline); the written rules are in `ui/HowToPlaySection.kt` and `ui/HowToPlaySlides.kt`. Change them together.
+The rules live in `functions/game.js` (online) and `offline/OfflineGame.kt` (offline); the written rules are in `ui/HowToPlaySection.kt`, `ui/HowToPlaySlides.kt` and the quick rules sheet in `ui/TutorialCoach.kt`. Change them together.
 
 ### Offline play
 
@@ -41,19 +41,29 @@ The three difficulty levels:
 - **Medium:** plays the legal group worth the most points, takes a low card (4 or less) from the previous play, and declares at a total of 7 or less.
 - **Hard:** remembers the cards it has seen and which cards opponents took from the previous play, estimates opponents' totals, and picks plays that leave the best hand after its draw. On its 3rd and 4th turn of a round it declares when its total is below 15 and it thinks the opponents are higher; from its 5th turn on it declares only when its total is below 7.
 
-The thresholds are constants at the top of `BotBrain.kt`. An offline game cannot be resumed after you leave it, and it is lost if Android ends the app process.
+The thresholds are constants at the top of `BotBrain.kt`.
+
+**Resuming an offline game.** The whole game (every hand, the deck, scores, the last results and the cards the computers have seen) is saved on the phone after every move, including the computers' moves, as JSON in SharedPreferences (`data/OfflineSaveStore.kt`, written by `OfflineGame.toJson()` and read by `OfflineGame.fromJson()`). Leaving a game keeps it saved. The offline page shows a **Game in progress** card with **Resume game**, and starting a new game replaces the saved one. A finished game deletes the save, and a damaged save is discarded with a message. There is one save slot. If you add a field to the engine, add it to `toJson` and `restore` too, and bump `SAVE_VERSION` if old saves would break.
+
+**Tutorial.** The guided tutorial is an offline game with one Easy computer and a fixed first deal (`TutorialDeck` in `OfflineGame.kt`, passed as `scriptedDeck`; the computer uses a fixed random seed). The step logic is in `GameViewModel.kt` (`TutorialStep` in `GameContract.kt`): moves that would skip a lesson are held back, and the coach text is in `ui/TutorialCoach.kt`. The tutorial is never saved, so it cannot overwrite a saved offline game. Finishing or skipping it is remembered (`OfflineSaveStore.isTutorialSeen`).
+
+If the user force-closes the app or Android ends the process, a saved offline game is still there the next time, since it is saved after every move.
 
 ## The app screens
 
-- **Splash:** about 4 seconds. Five cards fan out, GRENADE appears under them, a fuse burns down, then a flash. Tap to skip. It does not replay on rotation. (`ui/SplashScreen.kt`)
-- **First page:** the game logo, a name box, then **Create new room** and **Join or resume** side by side, a **Play offline vs computer** button, and a **How to play** button. The settings gear is in the top right.
-- **Join page:** opens from Join or resume. Enter the six-character room code (pre-filled with your last room) and tap **Join or resume**. **Back** returns to the first page.
-- **Offline page:** opens from Play offline. Choose your name, 1, 2 or 3 computer opponents, and Easy, Medium or Hard, then tap **Start game**.
-- **How to play slides:** a full-screen set of 7 illustrated slides you swipe left and right (goal, play cards, draw, declare, safe or caught, scoring, next round). The X or the phone's back button closes it. The **How to play** button on the first page and the **?** button at the table both open these same slides. (`ui/HowToPlaySlides.kt`)
-- **Table:** lobby, play, results and game-over screens. During play the table and your fanned hand are one block, centered vertically between the header and the buttons; on short screens the table shrinks to fit. The header has the back arrow, the room or offline label, an **Invite** button (online only), the settings gear and a **?** button that opens the slides. The back arrow or the phone's back gesture asks for confirmation: online, your seat stays in the room (use Join or resume with the same code to return); offline, the game ends.
+- **Splash:** about 4 seconds. Five cards fan out, GRENADE appears under them and a fuse burns down, shaking the title near the end. Then it explodes: a fireball and shockwave ring grow over the whole screen, sparks fly outward, the cards and title swell and fade, and the fireball and the splash background fade away to reveal the main screen, which is already underneath when the splash is removed. Tap to skip. It does not replay on rotation. (`ui/SplashScreen.kt`, `MainActivity.kt`)
+- **First page:** the game logo, a name box (the first letter is always capitalized), then **Create new room** and **Join or resume** side by side, a **Play offline vs computer** button, and **Tutorial** and **How to play** buttons side by side. The Tutorial button is filled in until you have finished or skipped the tutorial once. The settings gear is in the top right.
+- **Join page:** opens from Join or resume. Enter the six-character room code (pre-filled with your last room) and tap **Join or resume**. The back arrow icon (top left) returns to the first page.
+- **Offline page:** opens from Play offline. Choose your name, 1, 2 or 3 computer opponents, and Easy, Medium or Hard, then tap **Start game**. If an unfinished game is saved, a **Game in progress** card (round, difficulty, number of computers) with **Resume game** appears above, and the new-game button reads **Start new game**.
+- **Tutorial:** a guided practice round with a coach box above the table. See the Offline play section.
+- **How to play slides:** a full-screen set of 7 illustrated slides you swipe left and right (goal, play cards, draw, declare, safe or caught, scoring, next round). Each title is centered, dots at the bottom show where you are, and swiping past the first or last slide does nothing (the stretch effect is turned off). The X, the phone's back button, or the back gesture closes it from any slide. The pager asks Android to leave the screen edges alone for swipes (`systemGestureExclusion`), which helps on phones with a swipe-back gesture but is limited by the system, and on Android 10 it has no effect. The **How to play** button on the first page opens it, and so does **Full guide** in the quick rules sheet. (`ui/HowToPlaySlides.kt`)
+- **Quick rules:** the **?** button at the table opens a one-screen list of the rules (goal, your turn, plays, declare, caught, safe, scores) with a **Full guide** button that opens the slides. (`QuickRulesDialog` in `ui/TutorialCoach.kt`)
+- **Table:** lobby, play, results and game-over screens. During play the table and your fanned hand are one block, centered vertically between the header and the buttons; on short screens the table shrinks to fit. The header has the back arrow icon, the room or offline label, an **Invite** button (online only), the settings gear and the **?** button. The back arrow or the phone's back gesture asks for confirmation: online, your seat stays in the room (use Join or resume with the same code to return); offline, your progress is saved and you can resume from the offline page; in the tutorial, you simply leave it.
 - **Results and game over (portrait):** the message and who declared at the top, then every player's revealed hand as small cards with "before + added = after" under it (one column for up to 4 players, two columns for more), so it fits without scrolling. The **Next round** button (or **Back to start** after an offline game) is in the bottom bar. (`PortraitResults` in `ui/GrenadeScreen.kt`)
 - **Settings:** the gear is on every screen. It opens a dialog with a **Vibration** switch, which is on by default and saved on the phone. When on, a rejected move at the table makes the phone buzz twice. (`ui/SettingsDialog.kt`, `ui/Haptics.kt`)
-- **Errors:** invalid moves and connection problems appear as a red message pinned to the bottom of the screen and disappear after a few seconds.
+- **Errors:** invalid moves and connection problems appear as a red message pinned to the bottom of the screen and disappear after a few seconds. Offline, an illegal play says why (for example that two cards must be a pair, or that a run needs 3 or more cards of one suit in order). Online errors still come from the server's wording.
+
+The back arrow is drawn in code (`BackIconButton` in `ui/GrenadeScreen.kt`), so the app needs no icon library.
 
 The older written-rules overlay (`RulesOverlay` in `ui/HowToPlaySection.kt`) is no longer shown anywhere and can be deleted.
 
@@ -64,7 +74,8 @@ The app switches layout when the phone is held sideways (`LocalConfiguration` or
 - **First, join and offline pages:** two columns, centered and up to 760 dp wide (`PageLayout` in `GrenadeScreen.kt`). Logo on the left and controls on the right on the first page; explanation on the left and controls on the right on the other two.
 - **Lobby and play:** `ui/LandscapeTable.kt`. The table keeps its oval shape on the left (56 percent of the width, between 340 and 460 dp wide, full height). On the right are whose turn it is, your hand as small cards you tap to select, and the Play (or End turn) and Declare buttons. There is no bottom bar in landscape. The deck and the previous play are tappable, and draws are animated (yours flies into your hand, other players' fly to their seat).
 - **Results and game over:** `LandscapeResults` in `LandscapeTable.kt`. The left three quarters show the message, who declared and a grid of every hand with its score change (2 columns for up to 4 players, 3 for 5 to 6, 4 for 7 to 8). The right quarter holds the **Next round** button (or **Back to start**, or the waiting message), centered both ways.
-- **How to play slides:** picture on the left, title and text on the right, with smaller text so the longest slide fits.
+- **How to play slides:** picture on the left. On the right the title is centered at the top and the text sits vertically centered in the space below it, with smaller text so the longest slide fits.
+- **Tutorial coach box:** it sits above the table and takes some height, so check that the landscape table still fits on small phones.
 
 The landscape table has its own card drawing and flying-card animation (the `Ls` functions in `LandscapeTable.kt`), separate from the portrait ones in `ui/PokerTable.kt` and the result cards in `GrenadeScreen.kt`. If you change how cards look or how draws animate, change them in each place.
 
@@ -103,7 +114,7 @@ Git will ignore the file, so it will not be committed by accident.
 
 ## Build and run the app
 
-Requires Android Studio, JDK 17+, and Android SDK 36 (minimum Android 8.0, API 26). Add `google-services.json` as described above, open the project, let Gradle sync, and run on a device or emulator. To play online, run on two devices: one player enters a name and taps **Create new room**, then shares the six-character code (the **Invite** button sends it as text). The others enter a name, tap **Join or resume**, and type the code. To play offline, tap **Play offline vs computer** on one device.
+Requires Android Studio, JDK 17+, and Android SDK 36 (minimum Android 8.0, API 26). Add `google-services.json` as described above, open the project, let Gradle sync, and run on a device or emulator. To play online, run on two devices: one player enters a name and taps **Create new room**, then shares the six-character code (the **Invite** button sends it as text). The others enter a name, tap **Join or resume**, and type the code. To play offline, tap **Play offline vs computer** on one device. To learn the rules, tap **Tutorial**.
 
 ```sh
 ./gradlew testDebugUnitTest assembleDebug
@@ -122,7 +133,7 @@ keyAlias=...
 keyPassword=...
 ```
 
-Then run `./gradlew bundleRelease`. Release builds enable R8 shrinking.
+Then run `./gradlew bundleRelease` for a Play Store bundle, or `./gradlew assembleRelease` for an APK to share directly (it ends up in `app/build/outputs/apk/release/`). Running the app from Android Studio installs the debug build, not the release build, so rebuild the release APK yourself each time. Raise `versionCode` in `app/build.gradle.kts` for every release so a new APK can install over an older one. A debug build and a release build have the same app id but different signing keys, so one cannot be installed over the other: uninstall first, which also deletes the saved offline game. Release builds enable R8 shrinking.
 
 ## Security notes
 
@@ -137,8 +148,8 @@ Then run `./gradlew bundleRelease`. Release builds enable R8 shrinking.
 - Privacy policy URL and Data safety form (player names and an anonymous account id are sent to Firebase when playing online).
 - Check Google Play's current target API requirement.
 - App Check and API key restrictions (above).
-- Real-device tests: create/join, reconnect, rotation, a full online round that ends in a declaration (check the results screen and the scores, including a caught declaration with three players), offline mode against each difficulty with 1 to 3 computers, vibration on and off, the How to play slides from both the first page and the table's ? button, airplane mode, small and tall screens (the table and hand block, the two first-page buttons side by side, the card fan on the splash), TalkBack.
-- Landscape and results screens: tested on one device. Still worth a check on a small and a large phone: a hand of more than 10 cards, the results screens with 2, 4 and 8 players, the slides (the Safe or caught and Scoring slides have the most text), and rotating in the middle of a round.
+- Real-device tests: create/join, reconnect, rotation, a full online round that ends in a declaration (check the results screen and the scores, including a caught declaration with three players), offline mode against each difficulty with 1 to 3 computers, leaving and resuming an offline game (also after force-closing the app, and from a results screen), the tutorial in portrait and landscape, vibration on and off, the How to play slides and the quick rules sheet, airplane mode, small and tall screens (the table and hand block, the two first-page buttons side by side, the card fan on the splash), TalkBack.
+- Landscape and results screens: tested on one device. Still worth a check on a small and a large phone: a hand of more than 10 cards, the results screens with 2, 4 and 8 players, the slides (the Safe or caught and Scoring slides have the most text), the tutorial coach box, and rotating in the middle of a round.
 - Choose a license; none is included.
 
 ## Known limitations
@@ -146,7 +157,10 @@ Then run `./gradlew bundleRelease`. Release builds enable R8 shrinking.
 - Online, all players show as online; there is no presence tracking, and a game waits for a player who left.
 - Two online moves landing at the same instant could briefly show a stale table until the next move.
 - Online rooms are deleted after 2 hours without activity. A scheduled function checks every 30 minutes, so a room is removed between 2 and 2.5 hours after its last move, along with the players' private views and the room pointers of its players.
-- Offline games cannot be resumed and use only the default room options.
+- Only one offline game is saved at a time, and offline games use only the default room options.
+- Online play still shows the server's own error wording for illegal moves; the clearer messages are offline only until `functions/game.js` is updated and deployed.
+- On phones with a swipe-back gesture, a back swipe from the very edge of the screen can still close the How to play slides if the system takes the swipe; the X always works.
+- The tutorial's computer player behaves the same each time only up to the point you choose different moves, so the ending of the practice round varies.
 - The table is at most 316 dp tall (`TableHeight` in `ui/PokerTable.kt`), so on very tall screens there is empty space around the table and hand block.
 - In landscape the table is never narrower than 340 dp, so on a very narrow phone the hand column beside it is tight.
 - The results screens are tuned for up to 8 players with hands of about 5 cards; much larger hands or text sizes may fall back to scrolling.
