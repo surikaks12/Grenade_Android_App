@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -59,6 +60,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -90,6 +92,12 @@ private val CardEdgeColor = Color(0xFF9E9E9E)
 private val PageMaxWidth = 480.dp
 private val LandscapePageMaxWidth = 760.dp
 private val ResultsMaxWidth = 560.dp
+
+/**
+ * The name boxes ask the keyboard to start the first letter as a capital. That is only a starting point: the player
+ * can tap the shift key or delete the letter and type it in lower case, because the app never changes the letters.
+ */
+private val NameKeyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
 
 /**
  * The tallest the table plus your fanned hand ever gets: the table at full size, the hand area (150 dp) and the
@@ -396,6 +404,7 @@ private fun StartPage(
             OutlinedTextField(
                 value = state.name, onValueChange = { onIntent(GameIntent.ChangeName(it)) },
                 label = { Text("Your name") }, singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = NameKeyboard,
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(
@@ -484,6 +493,7 @@ private fun OfflinePage(state: UiState, onIntent: (GameIntent) -> Unit, landscap
             OutlinedTextField(
                 value = state.name, onValueChange = { onIntent(GameIntent.ChangeName(it)) },
                 label = { Text("Your name") }, singleLine = true, enabled = state.isReady, modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = NameKeyboard,
             )
             if (saved != null) {
                 SavedGameCard(saved, enabled = state.isReady, onResume = { onIntent(GameIntent.ResumeOffline) })

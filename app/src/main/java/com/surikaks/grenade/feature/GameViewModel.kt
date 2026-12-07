@@ -44,8 +44,11 @@ private const val MATCH_POLL_SECONDS = 3
 /** Give up searching after this many seconds. */
 private const val MATCH_TIMEOUT_SECONDS = 60
 
-/** A name always starts with a capital letter, whatever the keyboard typed. */
-private fun capitalizeName(value: String): String = value.trimStart().take(MAX_NAME_LENGTH).replaceFirstChar { it.uppercaseChar() }
+/**
+ * Cleans up a typed name: no leading spaces and at most 24 characters. The letters are left exactly as typed, so a
+ * player can use lower case. (The name boxes ask the keyboard to start with a capital letter, which the player can undo.)
+ */
+private fun cleanName(value: String): String = value.trimStart().take(MAX_NAME_LENGTH)
 
 /** Holds the screen state, turns user intents into referee calls and applies private snapshots. */
 class GameViewModel(application: Application) : AndroidViewModel(application) {
@@ -82,7 +85,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { sessionStore.read() }
                 .onSuccess { saved ->
                     session = saved
-                    mutableState.update { it.copy(name = capitalizeName(saved.name), code = saved.code) }
+                    mutableState.update { it.copy(name = cleanName(saved.name), code = saved.code) }
                 }
                 .onFailure { mutableState.update { it.copy(errorMessage = "Could not load the saved session.") } }
             refreshSavedOffline()
@@ -96,7 +99,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun dispatch(intent: GameIntent) {
         val current = state.value
         when (intent) {
-            is GameIntent.ChangeName -> mutableState.update { it.copy(name = capitalizeName(intent.value)) }
+            is GameIntent.ChangeName -> mutableState.update { it.copy(name = cleanName(intent.value)) }
             is GameIntent.ChangeCode -> mutableState.update { it.copy(code = intent.value.trim().uppercase().take(ROOM_CODE_LENGTH)) }
             is GameIntent.ToggleScoreOthers -> mutableState.update { it.copy(scoreOthers = intent.value) }
             is GameIntent.ToggleDeclareAfterDraw -> mutableState.update { it.copy(declareAfterDraw = intent.value) }
