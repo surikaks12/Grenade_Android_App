@@ -12,6 +12,7 @@ import com.surikaks.grenade.domain.Game
 import com.surikaks.grenade.offline.Difficulty
 import com.surikaks.grenade.offline.OfflineGame
 import com.surikaks.grenade.offline.RuleException
+import com.surikaks.grenade.offline.TutorialDeck
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
@@ -26,12 +27,16 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.random.Random
 
 private const val ROOM_CODE_LENGTH = 6
 private const val MAX_NAME_LENGTH = 24
 
 /** Pause before each computer move, so the player can follow what happened. */
 private const val BOT_THINK_MS = 1200L
+
+/** Fixed seed so the tutorial's computer player behaves the same way every time. */
+private const val TUTORIAL_SEED = 11
 
 /** A name always starts with a capital letter, whatever the keyboard typed. */
 private fun capitalizeName(value: String): String = value.trimStart().take(MAX_NAME_LENGTH).replaceFirstChar { it.uppercaseChar() }
@@ -59,6 +64,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var offline: OfflineGame? = null
     private var botJob: Job? = null
 
+    /** How many cards the player has drawn in the tutorial so far; decides which lesson comes next. */
+    private var tutorialDraws = 0
+
     init {
         viewModelScope.launch {
             runCatching { sessionStore.read() }
@@ -68,6 +76,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 .onFailure { mutableState.update { it.copy(errorMessage = "Could not load the saved session.") } }
             refreshSavedOffline()
+            mutableState.update { it.copy(tutorialSeen = offlineStore.isTutorialSeen()) }
             mutableState.update { it.copy(isReady = true) }
         }
         viewModelScope.launch { repository.events.collect(::onNetworkEvent) }
@@ -84,6 +93,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             is GameIntent.EnterRoom -> enterRoom(intent.create, current)
             is GameIntent.StartOffline -> startOffline(intent.opponents, intent.difficulty, current)
             GameIntent.ResumeOffline -> resumeOffline(current)
+            GameIntent.StartTutorial -> startTutorial(current)
+            GameIntent.TutorialNext -> tutorialNext()
             is GameIntent.ToggleCard -> toggleCard(intent.cardId, current)
             is GameIntent.SendAction -> sendAction(intent.type, intent.targetId)
             GameIntent.RequestDeclare -> if (current.game?.canDeclare == true) {
@@ -166,8 +177,80 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         runBots(engine)
     }
 
+    /** Starts the guided practice round: a fixed deal against one easy computer player. It is never saved. */
+    private fun startTutorial(current: UiState) {
+        if (!current.isReady || current.isBusy || current.isConnecting) return
+        val engine = OfflineGame(
+            humanName = current.name,
+            botCount = 1,
+            difficulty = Difficulty.EASY,
+            random = Random(TUTORIAL_SEED),
+            scriptedDeck = TutorialDeck.cards(),
+        )
+        tutorialDraws = 0
+        enterOffline(engine, TutorialStep.INTRO)
+    }
+
+    /** The coach box's button: start the lesson from the intro, or leave once the tutorial is finished. */
+    private fun tutorialNext() {
+        when (state.value.tutorialStep) {
+            TutorialStep.INTRO -> setTutorialStep(TutorialStep.PLAY_PAIR)
+            TutorialStep.RESULT -> leaveTable()
+            else -> Unit
+        }
+    }
+
+    private fun setTutorialStep(step: TutorialStep) = mutableState.update { it.copy(tutorialStep = step) }
+
+    /**
+     * In the tutorial, holds back moves that would skip a lesson. Returns false if the move must not go ahead.
+     * Starting another round ends the tutorial.
+     */
+    private fun allowedInTutorial(type: String): Boolean {
+        val current = state.value
+        val step = current.tutorialStep ?: return true
+        if (type == ActionType.NEXT) {
+            leaveTable()
+            return false
+        }
+        if (step == TutorialStep.INTRO) {
+            showError("Tap Start in the coach box first.")
+            return false
+        }
+        if (step == TutorialStep.PLAY_PAIR && type == ActionType.PLAY && current.selectedCardIds != TutorialDeck.PAIR_IDS) {
+            showError("For this lesson, select both 7s, then tap Play.")
+            return false
+        }
+        return true
+    }
+
+    /** Moves the tutorial on after one of the player's moves went through. */
+    private fun advanceTutorialAfterHuman(type: String) {
+        when (state.value.tutorialStep) {
+            TutorialStep.PLAY_PAIR -> if (type == ActionType.PLAY) setTutorialStep(TutorialStep.DRAW)
+            TutorialStep.DRAW, TutorialStep.FREE, TutorialStep.DECLARE_HINT -> if (type == ActionType.DRAW) {
+                tutorialDraws += 1
+                setTutorialStep(TutorialStep.WAIT)
+            }
+            else -> Unit
+        }
+    }
+
+    /** Moves the tutorial on after the table changed: a finished round, or the computer handing the turn back. */
+    private fun syncTutorial(engine: OfflineGame) {
+        val step = state.value.tutorialStep ?: return
+        val phase = engine.snapshot().phase
+        val next = when {
+            phase == Game.PHASE_RESULTS || phase == Game.PHASE_FINISHED -> TutorialStep.RESULT
+            step == TutorialStep.WAIT && !engine.isBotTurn ->
+                if (tutorialDraws <= 1) TutorialStep.FREE else TutorialStep.DECLARE_HINT
+            else -> step
+        }
+        if (next != step) setTutorialStep(next)
+    }
+
     /** Switches the screen to an offline game: stops anything online and shows the engine's table. */
-    private fun enterOffline(engine: OfflineGame) {
+    private fun enterOffline(engine: OfflineGame, tutorial: TutorialStep? = null) {
         entryJob?.cancel()
         botJob?.cancel()
         pendingCreate = null
@@ -177,6 +260,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             reduceSnapshot(it, engine.snapshot()).copy(
                 code = it.code,
                 offlineDifficulty = engine.difficulty,
+                tutorialStep = tutorial,
                 isConnected = true,
                 isConnecting = false,
                 isBusy = false,
@@ -185,8 +269,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Saves the offline game after every move, or deletes the save once the game is over. */
+    /** Saves the offline game after every move, or deletes the save once the game is over. The tutorial is never saved. */
     private fun persistOffline(engine: OfflineGame) {
+        if (state.value.isTutorial) return
         if (engine.snapshot().phase == Game.PHASE_FINISHED) {
             offlineStore.clear()
             mutableState.update { it.copy(savedOffline = null) }
@@ -275,6 +360,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Applies the player's move to the offline game, then lets the computer players take their turns. */
     private fun offlineAction(engine: OfflineGame, type: String, targetId: String) {
+        if (!allowedInTutorial(type)) return
         try {
             when (type) {
                 ActionType.PLAY -> engine.humanPlay(state.value.selectedCardIds.toList())
@@ -287,12 +373,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             showError(error.message ?: "That move is not allowed.")
             return
         }
+        advanceTutorialAfterHuman(type)
         publishOffline(engine)
         runBots(engine)
     }
 
     private fun publishOffline(engine: OfflineGame) {
         mutableState.update { reduceSnapshot(it, engine.snapshot()).copy(code = it.code) }
+        syncTutorial(engine)
         persistOffline(engine)
     }
 
@@ -315,9 +403,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * Leaves the table. Online, the seat stays in the room; join again with the same code to resume.
-     * Offline, the game stays saved and can be resumed from the offline page.
+     * Offline, the game stays saved and can be resumed from the offline page. Leaving the tutorial marks it as seen.
      */
     private fun leaveTable() {
+        val wasTutorial = state.value.isTutorial
+        if (wasTutorial) offlineStore.markTutorialSeen()
         entryJob?.cancel()
         botJob?.cancel()
         offline = null
@@ -328,7 +418,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 game = null, isConnected = false, isConnecting = false, isBusy = false,
                 selectedCardIds = emptySet(), showDeclareDialog = false, errorMessage = null,
-                offlineDifficulty = null,
+                offlineDifficulty = null, tutorialStep = null, tutorialSeen = it.tutorialSeen || wasTutorial,
             )
         }
     }

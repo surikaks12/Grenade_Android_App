@@ -5,6 +5,7 @@ import android.content.Context
 /**
  * Keeps the one saved offline game on the phone, as the JSON text produced by OfflineGame.toJson().
  * It is replaced after every move and cleared when the game ends or when the saved game cannot be loaded.
+ * It also remembers whether the player has finished or skipped the tutorial.
  */
 class OfflineSaveStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -19,8 +20,15 @@ class OfflineSaveStore(context: Context) {
         prefs.edit().remove(KEY).apply()
     }
 
+    fun isTutorialSeen(): Boolean = prefs.getBoolean(TUTORIAL_KEY, false)
+
+    fun markTutorialSeen() {
+        prefs.edit().putBoolean(TUTORIAL_KEY, true).apply()
+    }
+
     private companion object {
         const val FILE = "grenade_offline_game"
         const val KEY = "saved_game"
+        const val TUTORIAL_KEY = "tutorial_seen"
     }
 }

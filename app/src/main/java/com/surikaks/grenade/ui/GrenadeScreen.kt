@@ -101,8 +101,9 @@ private val PlayAreaMaxHeight = TableHeight + 158.dp
 /**
  * Root screen. Without a room it shows the start page, or the join page or offline page after tapping those buttons;
  * once a game snapshot arrives (online or offline) it shows the table, which fits the screen without scrolling, with the
- * actions pinned to the bottom. The settings button is on every page. The main page has a How to play button, and the
- * table has a ? button; both open the same swipeable slides. Held sideways, the first pages use two columns and the
+ * actions pinned to the bottom. The settings button is on every page. The main page has a How to play button and a
+ * Tutorial button; the table has a ? button that opens a one-screen rules reminder, which leads on to the swipeable
+ * slides. During the tutorial a coach box sits above the table. Held sideways, the first pages use two columns and the
  * table screens use the landscape layout in LandscapeTable.kt (table on the left, hand and buttons on the right,
  * results as a grid), so nothing needs scrolling.
  */
@@ -114,6 +115,7 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
     var showJoinPage by rememberSaveable { mutableStateOf(false) }
     var showOfflinePage by rememberSaveable { mutableStateOf(false) }
     var showSlides by rememberSaveable { mutableStateOf(false) }
+    var showCheatSheet by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var vibrationOn by remember { mutableStateOf(Haptics.isEnabled(context)) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -146,6 +148,7 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
     }
 
     Scaffold(
+        topBar = { if (game != null && state.isTutorial) TutorialCoach(state, onIntent) },
         snackbarHost = {
             SnackbarHost(snackbarHostState) { data ->
                 Snackbar(
@@ -195,7 +198,7 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
                     landscape = landscape,
                     onIntent = onIntent,
                     onBack = { showLeaveDialog = true },
-                    onHelp = { showSlides = true },
+                    onHelp = { showCheatSheet = true },
                     onSettings = { showSettings = true },
                 )
             }
@@ -203,6 +206,15 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
     }
 
     if (showSlides) HowToPlaySlides(onClose = { showSlides = false })
+    if (showCheatSheet) {
+        QuickRulesDialog(
+            onClose = { showCheatSheet = false },
+            onFullGuide = {
+                showCheatSheet = false
+                showSlides = true
+            },
+        )
+    }
     if (showSettings) {
         SettingsDialog(
             vibrationOn = vibrationOn,
@@ -225,15 +237,24 @@ fun GrenadeScreen(state: UiState, onIntent: (GameIntent) -> Unit) {
     }
     if (showLeaveDialog) {
         val offline = state.isOffline
+        val tutorial = state.isTutorial
         AlertDialog(
             onDismissRequest = { showLeaveDialog = false },
-            title = { Text(if (offline) "Leave this game?" else "Back to the start page?") },
+            title = {
+                Text(
+                    when {
+                        tutorial -> "Leave the tutorial?"
+                        offline -> "Leave this game?"
+                        else -> "Back to the start page?"
+                    },
+                )
+            },
             text = {
                 Text(
-                    if (offline) {
-                        "Your progress is saved. Open Play offline to resume this game later."
-                    } else {
-                        "Your seat stays in the room. Use Join or resume with the same room code to come back."
+                    when {
+                        tutorial -> "You can play it again any time from the Tutorial button on the start page."
+                        offline -> "Your progress is saved. Open Play offline to resume this game later."
+                        else -> "Your seat stays in the room. Use Join or resume with the same room code to come back."
                     },
                 )
             },
@@ -322,7 +343,8 @@ private fun PageLayout(
 
 /**
  * First page: the game logo, the name box, Create new room and Join or resume side by side, a Play offline button
- * for a game against the computer, and a How to play button that opens the slides. New rooms use the defaults:
+ * for a game against the computer, and a Tutorial button and a How to play button side by side. The Tutorial button
+ * is filled in until the player has finished or skipped the tutorial once. New rooms use the defaults:
  * opponents score their hands on a successful declaration, and declaring is allowed at the start of a turn.
  * In landscape the logo is on the left and the controls on the right.
  */
@@ -377,7 +399,22 @@ private fun StartPage(
             Button(onClick = onOffline, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
                 Text("Play offline vs computer")
             }
-            OutlinedButton(onClick = onHowToPlay, modifier = Modifier.fillMaxWidth()) { Text("How to play") }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (state.tutorialSeen) {
+                    OutlinedButton(
+                        onClick = { onIntent(GameIntent.StartTutorial) },
+                        enabled = enabled,
+                        modifier = Modifier.weight(1f),
+                    ) { Text("Tutorial") }
+                } else {
+                    Button(
+                        onClick = { onIntent(GameIntent.StartTutorial) },
+                        enabled = enabled,
+                        modifier = Modifier.weight(1f),
+                    ) { Text("Tutorial") }
+                }
+                OutlinedButton(onClick = onHowToPlay, modifier = Modifier.weight(1f)) { Text("How to play") }
+            }
         },
     )
 }

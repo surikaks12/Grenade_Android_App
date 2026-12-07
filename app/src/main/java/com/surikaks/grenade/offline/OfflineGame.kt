@@ -74,6 +74,41 @@ internal fun isLegalPlay(cards: List<Card>): Boolean {
     return isConsecutive(low) || isConsecutive(high)
 }
 
+/** Tells the player why a selection is not a legal play, in plain words. */
+internal fun explainIllegalPlay(cards: List<Card>): String {
+    if (cards.isEmpty()) return "Select at least one card to play."
+    val sameSuit = cards.all { it.suit == cards[0].suit }
+    return when {
+        cards.size == 2 ->
+            "Two cards must be a pair: the same rank, like two 7s. A run needs at least 3 cards."
+        sameSuit ->
+            "A run must be 3 or more cards of the same suit in order, like 4-5-6. Aces can be low or high, but K-A-2 does not wrap around."
+        else ->
+            "Those cards do not go together. Play one card, a pair, three or four of a kind, or a run of 3 or more cards in the same suit."
+    }
+}
+
+/**
+ * The fixed deal for the tutorial. You hold a pair of 7s, the computer holds a plain hand, and the first cards
+ * drawn are low, so the first turns teach playing a pair and drawing without surprises.
+ */
+object TutorialDeck {
+    /** The two 7s the tutorial asks the player to play first. */
+    val PAIR_IDS: Set<String> = setOf("\u26607", "\u26657")
+
+    fun cards(): List<Card> {
+        val all = orderedDeck().associateBy { it.id }
+        val head = listOf(
+            "\u26607", "\u26657", "\u26662", "\u26634", "\u266013",
+            "\u26639", "\u26665", "\u266512", "\u26603", "\u26668",
+        )
+        val drawOrder = listOf("\u26633", "\u26651", "\u26602", "\u26631")
+        val used = (head + drawOrder).toSet()
+        val rest = orderedDeck().filter { it.id !in used }
+        return head.map { all.getValue(it) } + rest + drawOrder.reversed().map { all.getValue(it) }
+    }
+}
+
 private fun Card.toJson(): JSONObject = JSONObject().put("id", id).put("suit", suit).put("rank", rank)
 
 private fun JSONObject.toCard(): Card = Card(getString("id"), getString("suit"), getInt("rank"))
@@ -99,6 +134,7 @@ private class Seat(val id: String, val name: String, val isBot: Boolean) {
  * hands after a successful declaration, and declaring is allowed at the start of a turn).
  *
  * The whole game can be saved with [toJson] and brought back with [fromJson], so an offline game can be resumed.
+ * [scriptedDeck], if given, is used instead of a shuffle for round 1 (the tutorial uses it).
  */
 class OfflineGame(
     humanName: String,
@@ -106,6 +142,7 @@ class OfflineGame(
     val difficulty: Difficulty,
     private val random: Random = Random.Default,
     saved: JSONObject? = null,
+    private val scriptedDeck: List<Card>? = null,
 ) {
     private val human = Seat(HUMAN_ID, humanName.trim().take(MAX_NAME_LENGTH).ifEmpty { "Player" }, isBot = false)
     private val seats: List<Seat> = listOf(human) +
@@ -328,7 +365,12 @@ class OfflineGame(
             return
         }
         round += 1
-        deck = orderedDeck().shuffled(random).toMutableList()
+        val scripted = scriptedDeck
+        deck = if (round == 1 && scripted != null) {
+            scripted.toMutableList()
+        } else {
+            orderedDeck().shuffled(random).toMutableList()
+        }
         discard = mutableListOf()
         pending = emptyList()
         lastDraw = null
@@ -376,9 +418,8 @@ class OfflineGame(
         }
         if (ids.toSet().size != ids.size) throw RuleException("Invalid selection.")
         val cards = ids.mapNotNull { id -> seat.hand.find { it.id == id } }
-        if (cards.size != ids.size || !isLegalPlay(cards)) {
-            throw RuleException("Play a single card, pair, trips, four of a kind, or a same-suit run of at least three cards.")
-        }
+        if (cards.size != ids.size) throw RuleException("Invalid selection.")
+        if (!isLegalPlay(cards)) throw RuleException(explainIllegalPlay(cards))
         seat.hand.removeAll { it.id in ids }
         known[seat.id]?.removeAll { it.id in ids }
         pending = cards

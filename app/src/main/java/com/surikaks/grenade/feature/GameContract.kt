@@ -14,6 +14,9 @@ object ActionType {
     const val NEXT = "next"
 }
 
+/** Where the player is in the guided tutorial. */
+enum class TutorialStep { INTRO, PLAY_PAIR, DRAW, WAIT, FREE, DECLARE_HINT, RESULT }
+
 /** Everything the screen needs to render. Immutable; replaced as a whole on every change. */
 data class UiState(
     val name: String = "",
@@ -32,8 +35,13 @@ data class UiState(
     val offlineDifficulty: Difficulty? = null,
     /** The offline game saved on this phone, if any, so the offline page can offer to resume it. */
     val savedOffline: SavedOfflineSummary? = null,
+    /** Set while the guided tutorial is running; null otherwise. */
+    val tutorialStep: TutorialStep? = null,
+    /** Whether the player has finished or skipped the tutorial before. */
+    val tutorialSeen: Boolean = true,
 ) {
     val isOffline: Boolean get() = offlineDifficulty != null
+    val isTutorial: Boolean get() = tutorialStep != null
 }
 
 /** User actions sent from the UI to the ViewModel (the "Intent" in MVI). */
@@ -49,6 +57,12 @@ sealed interface GameIntent {
 
     /** Continue the offline game saved on this phone. */
     data object ResumeOffline : GameIntent
+
+    /** Start the guided practice round. It never touches the saved offline game. */
+    data object StartTutorial : GameIntent
+
+    /** The coach box's button: start the lesson, or finish the tutorial. */
+    data object TutorialNext : GameIntent
     data class ToggleCard(val cardId: String) : GameIntent
     data class SendAction(val type: String, val targetId: String = "") : GameIntent
     data object RequestDeclare : GameIntent
