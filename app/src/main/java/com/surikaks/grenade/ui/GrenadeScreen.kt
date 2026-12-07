@@ -326,10 +326,15 @@ private fun ConnectionStatus(state: UiState) {
     Text(label, color = color, style = MaterialTheme.typography.bodySmall)
 }
 
-/** Thin loading bar shown while connecting or waiting on the server. */
+/**
+ * Thin loading bar shown while connecting, while the app is still loading, and (on the first pages only) while
+ * a create or join request is waiting on the server. [showWhileSending] is false at the table, so sending a move
+ * to the server does not flash the bar. The buttons are still held back while a move is in flight.
+ */
 @Composable
-private fun LoadingBar(state: UiState) {
-    if (!state.isOffline && (state.isBusy || state.isConnecting || !state.isReady)) {
+private fun LoadingBar(state: UiState, showWhileSending: Boolean = true) {
+    val sending = showWhileSending && state.isBusy
+    if (!state.isOffline && (sending || state.isConnecting || !state.isReady)) {
         LinearProgressIndicator(Modifier.fillMaxWidth())
     }
 }
@@ -583,7 +588,7 @@ private fun TableScreen(
             if (!state.isOffline) OutlinedButton({ onIntent(GameIntent.ShareInvite) }) { Text("Invite") }
             HelpAndSettings(onHelp, onSettings, Modifier.padding(start = 8.dp))
         }
-        LoadingBar(state)
+        LoadingBar(state, showWhileSending = false)
         when (game.phase) {
             Game.PHASE_LOBBY -> if (landscape) {
                 LandscapeLobby(game, canAct, onIntent, Modifier.weight(1f))
