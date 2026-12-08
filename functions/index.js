@@ -34,12 +34,14 @@ exports.action = onCall({ maxInstances: 20 }, async (request) => {
 });
 
 /**
- * Remove rooms (and their private views) that nobody has touched for 2 hours, match announcements that
- * were never collected, and players who stopped searching without cancelling.
+ * Remove rooms (and their private views) that nobody has touched for 2 hours, room pointers whose room no
+ * longer exists, match announcements that were never collected, and players who stopped searching without
+ * cancelling.
  */
 exports.cleanup = onSchedule('every 30 minutes', async () => {
   const now = Date.now();
   await store.deleteStaleRooms(db, now - ROOM_TTL_MS);
+  await store.deleteOrphanPointers(db);
   await store.deleteStaleMatches(db, now - ROOM_TTL_MS);
   await store.pruneQueue(db, now);
 });

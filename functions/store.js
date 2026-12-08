@@ -14,6 +14,7 @@
 const { GameError } = require('./game');
 const room = require('./room');
 const matchmaking = require('./matchmaking');
+const { deletePointersTo, deleteOrphanPointers } = require('./pointers');
 
 const MAX_CODE_ATTEMPTS = 10;
 
@@ -195,23 +196,9 @@ function runAction(db, uid, data) {
 }
 
 /**
- * Remove userRooms pointers that refer to any of [codes]. Each pointer is checked inside a transaction,
- * so a player who has joined a different room in the meantime keeps their new pointer.
- */
-async function deletePointersTo(db, codes) {
-  if (codes.size === 0) return 0;
-  const snap = await db.ref('userRooms').once('value');
-  const uids = [];
-  snap.forEach((child) => {
-    if (codes.has(child.val())) uids.push(child.key);
-  });
-  await Promise.all(uids.map((uid) => db.ref(`userRooms/${uid}`).transaction((cur) => (codes.has(cur) ? null : undefined))));
-  return uids.length;
-}
-
-/**
  * Delete rooms and views not updated since [cutoff] (ms since epoch), plus the userRooms pointers
- * that referred to them. Returns the number of rooms deleted.
+ * that referred to them. Returns the number of rooms deleted. Pointers whose room was removed some
+ * other way are handled by deleteOrphanPointers.
  */
 async function deleteStaleRooms(db, cutoff) {
   const snap = await db.ref('rooms').orderByChild('updated').endAt(cutoff).once('value');
@@ -276,4 +263,4 @@ async function handOverHosts(db, now) {
   return changed;
 }
 
-module.exports = { runAction, deleteStaleRooms, deleteStaleMatches, pruneQueue, handOverHosts, compact, expand };
+module.exports = { runAction, deleteStaleRooms, deleteStaleMatches, deleteOrphanPointers, pruneQueue, handOverHosts, compact, expand };
