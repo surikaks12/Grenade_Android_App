@@ -8,6 +8,8 @@ The online backend (Cloud Functions and database rules) belongs to the Firebase 
 
 Tested on a device: offline play against the computer, resuming a saved offline game, the guided tutorial, the quick rules sheet, the clearer play error messages (offline), the swipeable How to play slides (also reachable from the quick rules sheet), the settings dialog with vibration, the centered table layout, the caught-declaration scoring rule below, the halving rule below, the smaller database storage format, the landscape layout, the compact results screens (portrait and landscape), the back arrow icons, the new splash explosion, Quick match (including the offline-page fallback from the search dialog), the automatic host handover, the name field that starts with a capital letter but allows lower case, and hiding the loading bar while a move is sent. Before any store submission, still test a full online game with two or more phones and the other items in the checklist below.
 
+Not yet confirmed in the live database: the cleanup of leftover room pointers (see Cleanup of old rooms). It has unit tests, but after deploying, export the database once and check that pointers to missing rooms are gone.
+
 ## How it works
 
 ```
@@ -18,6 +20,7 @@ Phone --callable function `action`--> Cloud Function (rules, shuffle, scoring)
 
 - `functions/game.js`, `functions/room.js`: pure rules and per-player views (`room.js` also holds the host-handover rule).
 - `functions/matchmaking.js`: the pure Quick match logic (the waiting queue and building a started room).
+- `functions/pointers.js`: cleanup of the `userRooms` pointers (the room code each player last joined), including the sweep that removes pointers whose room no longer exists. Tests: `functions/test/pointers.test.js`.
 - `functions/store.js`, `functions/index.js`: Realtime Database persistence, the callable `action` function and two scheduled functions: `cleanup` (every 30 minutes) and `handover` (every minute).
 - `database.rules.json`: clients can read only their own view and cannot write anything. The Quick match `queue` and `matches` nodes are only touched by the server.
 - `app/`: MVI client. `GameIntent` goes to `GameViewModel`, then the repository (online) or the offline engine, and a reducer turns the resulting snapshot into `UiState`.
@@ -55,6 +58,17 @@ After a round ends, only the host can start the next one. If the host leaves, th
 - **Scope and cost:** it applies to every online room (including rooms made with a code) and only between rounds. A player who leaves in the middle of a round still stalls the game. To keep database reads low, only rooms last touched between 90 seconds and 15 minutes ago are checked (`HANDOVER_WINDOW_MS`).
 
 Tests: `functions/test/host-handover.test.js`.
+
+### Cleanup of old rooms
+
+The scheduled `cleanup` function runs every 30 minutes (`functions/index.js`) and does four things in order:
+
+1. Deletes rooms (and their private views) with no activity for 2 hours (`ROOM_TTL_MS`), then removes the `userRooms` pointers that referred to them.
+2. Sweeps orphaned pointers: any `userRooms/{uid}` whose room no longer exists is cleared. This catches rooms that were removed some other way, for example by hand in the Firebase console or by an older version of the cleanup. A room counts as existing if `rooms/{code}/state` is present, and a pointer is only cleared if it still holds the same dead code, so a player who has just joined another room keeps their new pointer. (`deleteOrphanPointers` in `functions/pointers.js`)
+3. Deletes match announcements that were never collected.
+4. Drops players who stopped searching from the Quick match queue.
+
+Pointer removal uses database transactions. These must return the empty first value unchanged so the server can retry with the real one; an earlier version did not, which is a likely reason pointers were left behind (not confirmed in the live database). Tests: `functions/test/pointers.test.js`, which use a small in-memory stand-in for the database.
 
 ### Offline play
 
@@ -127,7 +141,7 @@ cd functions && npm install && npm test && cd ..
 firebase deploy --only functions,database
 ```
 
-The scheduled functions (`cleanup`, `handover`) use Cloud Scheduler, which the first deploy may ask you to enable. Offline play and screen-only changes need just a new app build, not a backend deploy; Quick match, the host handover and any change under `functions/` need the deploy.
+The scheduled functions (`cleanup`, `handover`) use Cloud Scheduler, which the first deploy may ask you to enable. Offline play and screen-only changes need just a new app build, not a backend deploy; Quick match, the host handover, the cleanup and any change under `functions/` need the deploy.
 
 ## Add your Firebase config (required before building)
 
@@ -183,7 +197,7 @@ Then run `./gradlew bundleRelease` for a Play Store bundle, or `./gradlew assemb
 
 - Online, all players show as online; there is no presence tracking, and a game waits for a player who left in the middle of a round. Only the host role is handed over, and only between rounds.
 - Two online moves landing at the same instant could briefly show a stale table until the next move.
-- Online rooms are deleted after 2 hours without activity. A scheduled function checks every 30 minutes, so a room is removed between 2 and 2.5 hours after its last move, along with the players' private views and the room pointers of its players.
+- Online rooms are deleted after 2 hours without activity. A scheduled function checks every 30 minutes, so a room is removed between 2 and 2.5 hours after its last move, along with the players' private views and the room pointers of its players. The same run also clears any room pointer whose room no longer exists.
 - Quick match needs at least two players searching at the same moment; it does not wait in the background (the app must stay open), and there is no matching by skill or region.
 - The host handover can take up to about 2.5 minutes to appear (90 seconds of inactivity plus the once-a-minute check).
 - Only one offline game is saved at a time, and offline games use only the default room options.
