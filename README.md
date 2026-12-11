@@ -24,6 +24,7 @@ Phone --callable function `action`--> Cloud Function (rules, shuffle, scoring)
 - `functions/store.js`, `functions/index.js`: Realtime Database persistence, the callable `action` function and two scheduled functions: `cleanup` (every 30 minutes) and `handover` (every minute).
 - `database.rules.json`: clients can read only their own view and cannot write anything. The Quick match `queue` and `matches` nodes are only touched by the server.
 - `app/`: MVI client. `GameIntent` goes to `GameViewModel`, then the repository (online) or the offline engine, and a reducer turns the resulting snapshot into `UiState`.
+- `store-listing/`: Google Play listing material (see Before publishing to Google Play).
 
 ### Scoring rules
 
@@ -185,7 +186,7 @@ Then run `./gradlew bundleRelease` for a Play Store bundle, or `./gradlew assemb
 
 ## Before publishing to Google Play
 
-- The launcher icon is a green grenade with five fanned cards (adaptive vector in `res/drawable` and `res/mipmap-anydpi-v26`). Still needed: a 512 x 512 PNG store icon (Android Studio: right-click `res`, then New, then Image Asset), screenshots, store listing, content rating, signed release bundle.
+- Store listing files are in `store-listing/`: `icon-512.png` is the 512 x 512 store icon, drawn from `icon-512-source.html` (an SVG that matches the launcher icon: a green grenade in front of five fanned cards on a dark green background), and `play-store-text.md` holds the app name, short description and full description. The launcher icon itself is an adaptive vector in `res/drawable` and `res/mipmap-anydpi-v26`. Still needed: the 1024 x 500 feature graphic, phone screenshots (include landscape), content rating, and a signed release bundle.
 - Privacy policy URL and Data safety form (player names and an anonymous account id are sent to Firebase when playing online).
 - Check Google Play's current target API requirement.
 - App Check and API key restrictions (above).
